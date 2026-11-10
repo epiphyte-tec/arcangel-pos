@@ -1,8 +1,8 @@
 # Product Brief — Inventario y POS para expos
 
 > Nombre del proyecto: **por definir**
-> Estado: **Borrador v0.1** — respuestas preliminares de David; pendiente validar con el dueño de la tienda y con una muestra de su Excel.
-> Última actualización: 2026-11-09
+> Estado: **Borrador v0.2** — respuestas preliminares de David; pendiente validar con el dueño de la tienda y con una muestra de su Excel.
+> Última actualización: 2026-11-09 · Detalle de servicios y reglas en [02-domain-model.md](02-domain-model.md)
 
 ---
 
@@ -30,7 +30,7 @@ En una expo pueden vender **varias personas al mismo tiempo desde distintos celu
 
 ## 4. Alcance del MVP
 
-### 4.1 Catálogo
+### 4.1 Productos
 - Alta, edición y baja de artículos.
 - Atributos: SKU, marca, línea, nombre (personaje o artículo), precio de lista, costo, **código de barras (opcional)** e **imagen (opcional)**.
 - Búsqueda por texto (marca, línea, nombre), por SKU y **escaneando el código de barras con la cámara del celular**.
@@ -47,8 +47,10 @@ En una expo pueden vender **varias personas al mismo tiempo desde distintos celu
 - **Exportar a Excel → editar → reimportar** para cambios masivos (precios, mercancía nueva), con vista previa de cambios y confirmación.
 - El Excel **no** es una fuente de verdad paralela: después de la importación inicial, la verdad vive en el sistema.
 
-### 4.4 Expos
-- Crear una expo (nombre, lugar, fechas). Cada expo es una ubicación de inventario.
+### 4.4 Lugares de venta
+- Configurar lugares de venta: tianguis, Mercado Libre, Facebook, expos.
+- Una expo es un lugar de venta **con fechas** y con su propia ubicación temporal de inventario.
+- Cada lugar de venta indica de qué ubicación se descuenta lo vendido.
 
 ### 4.5 POS móvil
 - Venta rápida: buscar o escanear, agregar al carrito, cobrar.
@@ -61,7 +63,11 @@ En una expo pueden vender **varias personas al mismo tiempo desde distintos celu
 2. **Resumen del día.** Total vendido, desglose por método de pago (para cuadrar la caja y la terminal) y ganancia (solo para el dueño).
 3. **Existencias en la expo.** Cuánto llevó, cuánto vendió y cuánto le queda de cada artículo.
 
-### 4.7 Seguridad
+### 4.7 Preparado para multi-tenant
+- Todo el modelo contempla varias organizaciones (tiendas), aunque el MVP opera solo una.
+- No incluye registro de nuevas tiendas, planes ni facturación.
+
+### 4.8 Seguridad
 - Autenticación de usuarios y autorización por rol.
 - Cada servicio valida el token: se pueden probar de forma independiente (Postman / Swagger), pero nunca sin seguridad.
 
@@ -89,25 +95,14 @@ En una expo pueden vender **varias personas al mismo tiempo desde distintos celu
 ## 7. Pendientes por validar con el dueño
 
 - [ ] El precio del Excel, ¿es **precio de venta, costo o ambos**? Sin costo no se puede calcular ganancia.
-	Ambos
-	
 - [ ] Estructura real del Excel: columnas, formato, una fila por artículo o por unidad.
 - [ ] Atributos que usa para describir una pieza (¿condición, año, edición limitada?).
 - [ ] ¿Sus artículos traen código de barras? ¿Cuántos, aproximadamente?
-	La mayoria tiene. Aunque no los ha capturado. 
 - [ ] ¿Los ayudantes usarían su propio celular?
-	Si, la idea es que cada uno pueda usarlo.
 - [ ] ¿Qué terminal de cobro usa?
-	Mercado Pago en la principal
 - [ ] ¿Maneja "apartados" o ventas a crédito con conocidos?
-	Si, aunque no me gustaria meter esto al MVP
-
-
-
 
 ## 8. Criterio de éxito del MVP
 
 En una expo real, el dueño **no usa la libreta**: todas las ventas quedan en el sistema y al final del día puede ver qué vendió, cuánto ingresó (y ganó) y qué le queda, sin pasar nada a mano.
-
-
 
