@@ -102,7 +102,19 @@ En una expo pueden vender **varias personas al mismo tiempo desde distintos celu
 - [ ] ¿Qué terminal de cobro usa?
 - [ ] ¿Maneja "apartados" o ventas a crédito con conocidos?
 
-## 8. Criterio de éxito del MVP
+
+## 8. Estrategia de entornos
+
+| Entorno | Para qué | Dónde |
+|---|---|---|
+| **Local** | Desarrollo | `docker compose` en la máquina del desarrollador |
+| **Permanente (demo / uso real)** | Liga pública siempre arriba; que el dueño de la tienda lo use de verdad y evaluar si vale la pena como producto | Un solo servidor virtual de bajo costo (p. ej. DigitalOcean) con el mismo `docker compose` |
+| **AWS completo** | Demostrar arquitectura en la nube, IaC, red y seguridad | Levantado y destruido con IaC; cubierto por créditos |
+
+**Regla:** los mismos contenedores corren en los tres entornos. Configuración por variables de entorno, almacenamiento de imágenes vía API compatible con S3 y mensajería detrás de una interfaz propia.
+
+
+## 9. Criterio de éxito del MVP
 
 En una expo real, el dueño **no usa la libreta**: todas las ventas quedan en el sistema y al final del día puede ver qué vendió, cuánto ingresó (y ganó) y qué le queda, sin pasar nada a mano.
 

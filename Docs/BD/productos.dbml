@@ -1,0 +1,244 @@
+// =============================================================
+// Servicio: Productos  ·  Base de datos: productos
+// Modelo de datos v0.1. Ver docs/02-domain-model.md
+// Convenciones:
+//   - Todas las tablas llevan tenant_id (multi-tenant, filtrado con RLS).
+//   - IDs UUID; los movimientos los puede generar el cliente (POS).
+//   - Dinero en numeric(12,2), nunca float.
+//   - Fechas en timestamptz (UTC).
+// =============================================================
+
+Project productos {
+  database_type: 'PostgreSQL'
+  Note: 'Servicio de Productos: articulos (modulo catalogo) y existencias (modulo inventario).'
+}
+
+// -------------------------------------------------------------
+// Módulo: artículos
+// -------------------------------------------------------------
+
+Table brands {
+  id uuid [pk]
+  tenant_id uuid [not null]
+  name varchar(100) [not null]
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (tenant_id, name) [unique]
+  }
+  Note: 'Marcas: Hasbro, Mattel, Bandai...'
+}
+
+Table product_lines {
+  id uuid [pk]
+  tenant_id uuid [not null]
+  brand_id uuid [not null, ref: > brands.id]
+  name varchar(100) [not null]
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (tenant_id, brand_id, name) [unique]
+  }
+  Note: 'Lineas dentro de una marca: Marvel Legends (Hasbro), Hot Wheels (Mattel)...'
+}
+
+Table products {
+  id uuid [pk]
+  tenant_id uuid [not null]
+  sku varchar(50) [not null]
+  name varchar(200) [not null, note: 'Personaje o nombre del articulo']
+  brand_id uuid [not null, ref: > brands.id, note: 'Obligatoria: en la importacion, una fila sin marca es error']
+  product_line_id uuid [ref: > product_lines.id, note: 'Opcional. Si existe, debe pertenecer a la misma marca (se valida en el servicio)']
+  list_price numeric(12,2) [not null, note: 'Precio de lista']
+  cost numeric(12,2) [note: 'Costo; solo visible para el rol Dueno. Nulo si no se conoce']
+  image_key varchar(300) [note: 'Llave del objeto en almacenamiento S3-compatible; opcional']
+  is_active boolean [not null, default: true, note: 'Baja logica: nunca se borra un articulo con historial']
+  version integer [not null, default: 1, note: 'Bloqueo optimista y deteccion de cambios en reimportacion']
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (tenant_id, sku) [unique]
+    (tenant_id, name)
+  }
+}
+
+Table barcodes {
+  id uuid [pk]
+  tenant_id uuid [not null]
+  product_id uuid [not null, ref: > products.id]
+  code varchar(50) [not null]
+
+  indexes {
+    (product_id, code) [unique]
+    (tenant_id, code) [note: 'NO unico: el mismo codigo puede ser de varios SKUs (nuevo / caja danada)']
+  }
+}
+
+// -------------------------------------------------------------
+// Módulo: existencias
+// -------------------------------------------------------------
+
+Enum location_type {
+  warehouse  [note: 'Bodega']
+  store      [note: 'Tienda / puesto fijo']
+  event      [note: 'Ubicacion temporal de una expo']
+}
+
+Table locations {
+  id uuid [pk]
+  tenant_id uuid [not null]
+  name varchar(100) [not null]
+  type location_type [not null]
+  is_active boolean [not null, default: true]
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (tenant_id, name) [unique]
+  }
+  Note: 'Donde esta fisicamente la mercancia. El Lugar de venta vive en el servicio de Ventas y apunta aqui por ID.'
+}
+
+Enum movement_type {
+  initial_load    [note: 'Carga inicial desde Excel']
+  receipt         [note: 'Entrada de mercancia']
+  sale            [note: 'Venta (llega por evento VentaRegistrada)']
+  sale_return     [note: 'Devolucion de una venta']
+  transfer_out    [note: 'Salida por traspaso']
+  transfer_in     [note: 'Entrada por traspaso']
+  adjustment      [note: 'Ajuste manual, por importacion o por conteo fisico']
+}
+
+Table stock_movements {
+  id uuid [pk, note: 'Puede generarse en el cliente (POS offline)']
+  tenant_id uuid [not null]
+  product_id uuid [not null, ref: > products.id]
+  location_id uuid [not null, ref: > locations.id]
+  type movement_type [not null]
+  quantity integer [not null, note: 'Con signo: positivo entra, negativo sale. Nunca 0']
+  group_id uuid [note: 'Agrupa movimientos relacionados: las dos patas de un traspaso, las lineas de una importacion']
+  source_type varchar(30) [note: 'Origen: sale, import, manual...']
+  source_id uuid [note: 'ID del origen: venta (en servicio Ventas), importacion, etc.']
+  reason varchar(300) [note: 'Motivo, obligatorio en ajustes']
+  user_id uuid [not null, note: 'Usuario del servicio Identidad (sin FK: otro servicio)']
+  occurred_at timestamptz [not null, note: 'Cuando paso en la realidad (reloj del dispositivo)']
+  recorded_at timestamptz [not null, default: `now()`, note: 'Cuando llego al servidor']
+
+  indexes {
+    (tenant_id, product_id, location_id)
+    (tenant_id, source_type, source_id)
+    (tenant_id, occurred_at)
+  }
+  Note: 'Fuente de verdad del inventario. Solo INSERT: nunca UPDATE ni DELETE.'
+}
+
+Table stock_levels {
+  tenant_id uuid [not null]
+  product_id uuid [not null, ref: > products.id]
+  location_id uuid [not null, ref: > locations.id]
+  quantity integer [not null, default: 0, note: 'Puede ser negativa: genera alerta, no bloquea la venta']
+  updated_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (product_id, location_id) [pk]
+  }
+  Note: 'Proyeccion: suma de stock_movements. Se actualiza en la MISMA transaccion que el movimiento y se puede reconstruir desde cero.'
+}
+
+// -------------------------------------------------------------
+// Excel: exportaciones e importaciones
+// -------------------------------------------------------------
+
+Table exports {
+  id uuid [pk, note: 'Va escrito dentro del archivo exportado']
+  tenant_id uuid [not null]
+  user_id uuid [not null]
+  snapshot jsonb [not null, note: 'Foto base: datos y existencias de cada articulo al exportar (base del merge de tres vias)']
+  created_at timestamptz [not null, default: `now()`]
+}
+
+Enum import_mode {
+  initial         [note: 'Carga inicial']
+  edit            [note: 'Edicion: diferencia contra la foto base']
+  physical_count  [note: 'Conteo fisico: cantidades absolutas']
+}
+
+Enum import_status {
+  validating
+  pending_confirmation
+  applied
+  cancelled
+  failed
+}
+
+Table imports {
+  id uuid [pk]
+  tenant_id uuid [not null]
+  export_id uuid [ref: > exports.id, note: 'Nulo en carga inicial']
+  mode import_mode [not null]
+  status import_status [not null]
+  file_name varchar(255) [not null]
+  summary jsonb [note: 'Conteos: nuevos, cambios, conflictos, errores']
+  user_id uuid [not null]
+  created_at timestamptz [not null, default: `now()`]
+  applied_at timestamptz
+}
+
+Enum import_row_action {
+  create        [note: 'Articulo nuevo (fila sin ID)']
+  update        [note: 'Cambian datos del articulo (precio, nombre...)']
+  adjust_stock  [note: 'Cambia la existencia: genera movimiento de ajuste']
+  no_change     [note: 'Sin cambios']
+  conflict      [note: 'Cambiaron el Excel y el sistema: requiere decision']
+  error         [note: 'Fila invalida: no se puede aplicar']
+}
+
+Enum conflict_resolution {
+  keep_system  [note: 'Se queda el valor del sistema']
+  use_file     [note: 'Se aplica el valor del Excel']
+}
+
+Table import_rows {
+  id uuid [pk]
+  tenant_id uuid [not null]
+  import_id uuid [not null, ref: > imports.id]
+  row_number integer [not null, note: 'Numero de fila en el Excel']
+  product_id uuid [ref: > products.id, note: 'Nulo si es un articulo nuevo']
+  action import_row_action [not null]
+  data jsonb [not null, note: 'Valores leidos de la fila, ya normalizados: lo que se va a aplicar']
+  changes jsonb [note: 'Por campo: {base, file, system}. Base del merge de tres vias']
+  resolution conflict_resolution [note: 'Decision del usuario; obligatoria si action = conflict']
+  error_message varchar(500) [note: 'Solo si action = error']
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (import_id, row_number) [unique]
+    (import_id, action)
+  }
+  Note: 'Vista previa de una importacion, renglon por renglon. Al confirmar, se aplican las filas con action distinta de no_change y error.'
+}
+
+// -------------------------------------------------------------
+// Mensajería confiable
+// -------------------------------------------------------------
+
+Table outbox {
+  id uuid [pk, note: 'ID del evento']
+  tenant_id uuid [not null]
+  event_type varchar(100) [not null, note: 'ProductUpdated, StockMoved...']
+  payload jsonb [not null]
+  created_at timestamptz [not null, default: `now()`]
+  published_at timestamptz [note: 'Nulo = pendiente de publicar']
+
+  indexes {
+    (published_at, created_at)
+  }
+  Note: 'Transactional outbox: el evento se escribe en la misma transaccion que el cambio; un proceso aparte lo publica.'
+}
+
+Table processed_events {
+  event_id uuid [pk]
+  event_type varchar(100) [not null]
+  processed_at timestamptz [not null, default: `now()`]
+  Note: 'Idempotencia: si VentaRegistrada llega dos veces, la segunda se ignora.'
+}
