@@ -1,0 +1,159 @@
+// =============================================================
+// Servicio: Ventas  ·  Base de datos: ventas
+// Modelo de datos v0.1. Ver docs/02-domain-model.md
+// Convenciones (mismas que Productos):
+//   - Todas las tablas llevan tenant_id (multi-tenant, filtrado con RLS).
+//   - IDs UUID; las ventas las genera el cliente (POS) para soportar offline.
+//   - Dinero en numeric(12,2), nunca float.
+//   - Fechas en timestamptz (UTC).
+//   - product_id, location_id y user_id son IDs de otros servicios: sin FK.
+// =============================================================
+
+Project ventas {
+  database_type: 'PostgreSQL'
+  Note: 'Servicio de Ventas: lugares de venta, ventas, lineas, pagos y devoluciones.'
+}
+
+// -------------------------------------------------------------
+// Configuración propia del servicio
+// -------------------------------------------------------------
+
+Enum sales_channel_type {
+  market_stall  [note: 'Puesto fijo (tianguis)']
+  store         [note: 'Tienda fisica']
+  online        [note: 'Mercado Libre, Facebook...']
+  event         [note: 'Expo: tiene fechas']
+}
+
+Table sales_channels {
+  id uuid [pk]
+  tenant_id uuid [not null]
+  name varchar(100) [not null, note: 'Ej. Tianguis puesto 1, Mercado Libre, Expo Diciembre 2026']
+  type sales_channel_type [not null]
+  default_location_id uuid [not null, note: 'Ubicacion (servicio Productos) de la que se descuenta lo vendido']
+  starts_on date [note: 'Obligatoria si type = event']
+  ends_on date [note: 'Obligatoria si type = event']
+  is_active boolean [not null, default: true]
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (tenant_id, name) [unique]
+    (tenant_id, type)
+  }
+  Note: 'Lugares de venta. Por donde se vende, no donde esta la mercancia.'
+}
+
+Table payment_methods {
+  id uuid [pk]
+  tenant_id uuid [not null]
+  name varchar(50) [not null, note: 'Efectivo, Transferencia, Terminal...']
+  requires_reference boolean [not null, default: false, note: 'Ej. transferencia: pedir folio']
+  is_active boolean [not null, default: true]
+
+  indexes {
+    (tenant_id, name) [unique]
+  }
+  Note: 'Tabla y no enum: cada tienda (tenant) puede tener metodos distintos.'
+}
+
+// -------------------------------------------------------------
+// Ventas
+// -------------------------------------------------------------
+
+Table sales {
+  id uuid [pk, note: 'Generado en el POS: si el celular reintenta, la PK evita duplicados']
+  tenant_id uuid [not null]
+  sales_channel_id uuid [not null, ref: > sales_channels.id]
+  location_id uuid [not null, note: 'Foto: ubicacion de la que se desconto AL MOMENTO de vender']
+  seller_id uuid [not null, note: 'Usuario que cobro (servicio Identidad)']
+  list_total numeric(12,2) [not null, note: 'Suma a precio de lista']
+  total numeric(12,2) [not null, note: 'Suma real cobrada. Descuento = list_total - total']
+  notes varchar(500)
+  occurred_at timestamptz [not null, note: 'Cuando se vendio (reloj del dispositivo)']
+  recorded_at timestamptz [not null, default: `now()`, note: 'Cuando llego al servidor']
+
+  indexes {
+    (tenant_id, sales_channel_id, occurred_at)
+    (tenant_id, occurred_at)
+    (tenant_id, seller_id)
+  }
+  Note: 'El ticket. Inmutable: nunca UPDATE ni DELETE. Una correccion es una devolucion.'
+}
+
+Table sale_lines {
+  id uuid [pk]
+  tenant_id uuid [not null]
+  sale_id uuid [not null, ref: > sales.id]
+  line_number integer [not null]
+  product_id uuid [not null, note: 'Servicio Productos']
+  sku varchar(50) [not null, note: 'Foto al momento de vender']
+  product_name varchar(200) [not null, note: 'Foto al momento de vender']
+  quantity integer [not null, note: 'Mayor a 0']
+  list_price numeric(12,2) [not null, note: 'Foto: precio de lista unitario']
+  unit_price numeric(12,2) [not null, note: 'Precio real unitario (regateo)']
+  unit_cost numeric(12,2) [note: 'Foto: costo unitario. Nulo si no se conocia. Solo visible para el Dueno']
+  line_total numeric(12,2) [not null, note: 'quantity * unit_price']
+
+  indexes {
+    (sale_id, line_number) [unique]
+    (tenant_id, product_id)
+  }
+  Note: 'Renglones del ticket. Guardan una foto del producto para no depender de Productos en reportes.'
+}
+
+Table sale_payments {
+  id uuid [pk]
+  tenant_id uuid [not null]
+  sale_id uuid [not null, ref: > sales.id]
+  payment_method_id uuid [not null, ref: > payment_methods.id]
+  amount numeric(12,2) [not null, note: 'Monto aplicado a la venta (sin el cambio entregado)']
+  reference varchar(100) [note: 'Folio de transferencia o terminal']
+
+  indexes {
+    (sale_id)
+  }
+  Note: 'Una venta puede pagarse con varios metodos. La suma de amount debe ser igual a sales.total (se valida en el servicio).'
+}
+
+// -------------------------------------------------------------
+// Devoluciones (correcciones de ventas inmutables)
+// -------------------------------------------------------------
+
+Table sale_returns {
+  id uuid [pk, note: 'Generado en el cliente']
+  tenant_id uuid [not null]
+  sale_id uuid [not null, ref: > sales.id]
+  location_id uuid [not null, note: 'Ubicacion a la que regresa la mercancia']
+  reason varchar(300) [not null, note: 'Ej. cobro equivocado, cliente devolvio pieza']
+  refund_total numeric(12,2) [not null]
+  user_id uuid [not null]
+  occurred_at timestamptz [not null]
+  recorded_at timestamptz [not null, default: `now()`]
+}
+
+Table sale_return_lines {
+  id uuid [pk]
+  tenant_id uuid [not null]
+  sale_return_id uuid [not null, ref: > sale_returns.id]
+  sale_line_id uuid [not null, ref: > sale_lines.id]
+  quantity integer [not null, note: 'No puede exceder lo vendido menos lo ya devuelto']
+  refund_amount numeric(12,2) [not null]
+}
+
+// -------------------------------------------------------------
+// Mensajería confiable
+// -------------------------------------------------------------
+
+Table outbox {
+  id uuid [pk, note: 'ID del evento']
+  tenant_id uuid [not null]
+  event_type varchar(100) [not null, note: 'SaleRegistered, SaleReturned']
+  payload jsonb [not null]
+  created_at timestamptz [not null, default: `now()`]
+  published_at timestamptz [note: 'Nulo = pendiente de publicar']
+
+  indexes {
+    (published_at, created_at)
+  }
+  Note: 'Transactional outbox. Sin processed_events: en el MVP Ventas no consume eventos de nadie.'
+}
