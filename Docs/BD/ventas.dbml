@@ -147,7 +147,7 @@ Table sale_return_lines {
 Table outbox {
   id uuid [pk, note: 'ID del evento']
   tenant_id uuid [not null]
-  event_type varchar(100) [not null, note: 'SaleRegistered, SaleReturned']
+  event_type varchar(100) [not null, note: 'SaleRegistered, SaleReturned, SalesChannelCreated, SalesChannelUpdated']
   payload jsonb [not null]
   created_at timestamptz [not null, default: `now()`]
   published_at timestamptz [note: 'Nulo = pendiente de publicar']

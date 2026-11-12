@@ -1,0 +1,181 @@
+// =============================================================
+// Servicio: Reportes  ·  Base de datos: reportes
+// Modelo de LECTURA v0.1 (CQRS). Ver docs/02-domain-model.md
+//
+// Diferente a Productos y Ventas:
+//   - Se llena SOLO con eventos de los otros servicios; nadie escribe aqui por API.
+//   - Desnormalizado a proposito: optimizado para consultar, no para editar.
+//   - SIN llaves foraneas: los eventos pueden llegar en desorden
+//     (una venta antes que el evento de su lugar de venta) y una FK los rechazaria.
+//   - Desechable: se puede borrar y reconstruir desde los servicios fuente.
+//   - Todas las tablas llevan tenant_id (RLS).
+// =============================================================
+
+Project reportes {
+  database_type: 'PostgreSQL'
+  Note: 'Servicio de Reportes: modelo de lectura construido a partir de eventos.'
+}
+
+// -------------------------------------------------------------
+// Dimensiones: "quien / que / donde", para mostrar nombres
+// -------------------------------------------------------------
+
+Table dim_products {
+  id uuid [pk, note: 'Mismo ID que en Productos']
+  tenant_id uuid [not null]
+  sku varchar(50) [not null]
+  name varchar(200) [not null]
+  brand_name varchar(100) [not null]
+  product_line_name varchar(100)
+  updated_at timestamptz [not null, note: 'Del evento: si llega uno mas viejo, se ignora']
+  Note: 'Fuente: ProductCreated / ProductUpdated (Productos)'
+}
+
+Table dim_sales_channels {
+  id uuid [pk, note: 'Mismo ID que en Ventas']
+  tenant_id uuid [not null]
+  name varchar(100) [not null]
+  type varchar(20) [not null, note: 'market_stall, store, online, event']
+  starts_on date
+  ends_on date
+  updated_at timestamptz [not null]
+  Note: 'Fuente: SalesChannelCreated / SalesChannelUpdated (Ventas)'
+}
+
+Table dim_users {
+  id uuid [pk, note: 'Mismo ID que en Identidad']
+  tenant_id uuid [not null]
+  display_name varchar(150) [not null]
+  updated_at timestamptz [not null]
+  Note: 'Fuente: UserCreated / UserUpdated (Identidad). Para mostrar quien vendio.'
+}
+
+// -------------------------------------------------------------
+// Hechos: "que paso", un renglon por evento de negocio
+// -------------------------------------------------------------
+
+Table fact_sale_lines {
+  sale_line_id uuid [pk]
+  tenant_id uuid [not null]
+  sale_id uuid [not null]
+  sales_channel_id uuid [not null]
+  seller_id uuid [not null]
+  product_id uuid [not null]
+  sku varchar(50) [not null, note: 'Foto que viene en el evento']
+  product_name varchar(200) [not null, note: 'Foto que viene en el evento']
+  quantity integer [not null]
+  list_price numeric(12,2) [not null]
+  unit_price numeric(12,2) [not null]
+  unit_cost numeric(12,2)
+  line_total numeric(12,2) [not null]
+  discount_total numeric(12,2) [not null, note: '(list_price - unit_price) * quantity']
+  gross_profit numeric(12,2) [note: 'Nulo si no hay costo']
+  occurred_at timestamptz [not null]
+  business_date date [not null, note: 'Fecha LOCAL de la tienda (zona horaria del tenant), no UTC']
+
+  indexes {
+    (tenant_id, sales_channel_id, business_date)
+    (tenant_id, business_date)
+    (tenant_id, product_id)
+  }
+  Note: 'Reporte 1: ventas por lugar y por dia, renglon por renglon. Fuente: SaleRegistered'
+}
+
+Table fact_payments {
+  payment_id uuid [pk]
+  tenant_id uuid [not null]
+  sale_id uuid [not null]
+  sales_channel_id uuid [not null]
+  payment_method_name varchar(50) [not null, note: 'Foto: nombre del metodo']
+  amount numeric(12,2) [not null]
+  business_date date [not null]
+
+  indexes {
+    (tenant_id, sales_channel_id, business_date)
+  }
+  Note: 'Para cuadrar caja y terminal. Fuente: SaleRegistered'
+}
+
+Table fact_returns {
+  sale_return_line_id uuid [pk]
+  tenant_id uuid [not null]
+  sale_return_id uuid [not null]
+  sale_id uuid [not null]
+  sales_channel_id uuid [not null, note: 'El lugar de la venta original']
+  product_id uuid [not null]
+  quantity integer [not null]
+  refund_amount numeric(12,2) [not null]
+  business_date date [not null, note: 'Fecha local de la devolucion']
+
+  indexes {
+    (tenant_id, sales_channel_id, business_date)
+  }
+  Note: 'Fuente: SaleReturned'
+}
+
+// -------------------------------------------------------------
+// Agregados: totales precalculados para el resumen del dia
+// -------------------------------------------------------------
+
+Table daily_sales_summary {
+  tenant_id uuid [not null]
+  sales_channel_id uuid [not null]
+  business_date date [not null]
+  sales_count integer [not null, default: 0]
+  items_sold integer [not null, default: 0]
+  list_total numeric(12,2) [not null, default: 0]
+  total numeric(12,2) [not null, default: 0]
+  discount_total numeric(12,2) [not null, default: 0]
+  cost_total numeric(12,2) [not null, default: 0, note: 'Solo lineas con costo conocido']
+  gross_profit numeric(12,2) [not null, default: 0, note: 'Solo visible para el Dueno']
+  lines_without_cost integer [not null, default: 0, note: 'Para advertir que la ganancia esta incompleta']
+  returns_total numeric(12,2) [not null, default: 0]
+  updated_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (tenant_id, sales_channel_id, business_date) [pk]
+  }
+  Note: 'Reporte 2: resumen del dia. Se actualiza con UPSERT sumando cada evento.'
+}
+
+Table daily_payment_summary {
+  tenant_id uuid [not null]
+  sales_channel_id uuid [not null]
+  business_date date [not null]
+  payment_method_name varchar(50) [not null]
+  amount numeric(12,2) [not null, default: 0]
+  payments_count integer [not null, default: 0]
+
+  indexes {
+    (tenant_id, sales_channel_id, business_date, payment_method_name) [pk]
+  }
+  Note: 'Reporte 2: desglose por metodo de pago (cuadre de caja y terminal).'
+}
+
+// -------------------------------------------------------------
+// Mensajería confiable
+// -------------------------------------------------------------
+
+Table processed_events {
+  event_id uuid [pk]
+  event_type varchar(100) [not null]
+  processed_at timestamptz [not null, default: `now()`]
+  Note: 'CRITICA aqui: los agregados SUMAN. Un evento procesado dos veces duplicaria las ventas del dia.'
+}
+
+TableGroup dimensiones {
+  dim_products
+  dim_sales_channels
+  dim_users
+}
+
+TableGroup hechos {
+  fact_sale_lines
+  fact_payments
+  fact_returns
+}
+
+TableGroup agregados {
+  daily_sales_summary
+  daily_payment_summary
+}
