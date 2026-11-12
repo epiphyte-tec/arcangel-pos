@@ -1,0 +1,27 @@
+# ADR-0002: Servicio de Identidad propio basado en estándares (JWT / JWKS)
+
+- **Estado:** Aceptado
+- **Fecha:** 2026-11-11
+
+## Contexto
+Todos los servicios deben estar protegidos: cada petición necesita un usuario autenticado, su tienda (`tenant_id`) y su rol. El sistema debe correr en un entorno permanente de costo casi nulo (un servidor pequeño) y no depender de un proveedor de nube.
+
+## Opciones consideradas
+1. **Amazon Cognito** — seguridad gestionada y práctica de AWS, pero solo existe en AWS: el entorno permanente fuera de AWS no podría usarlo.
+2. **Keycloak** — gratuito, estándar y portable, pero pesado (Java): en un servidor pequeño consumiría más memoria que el resto del sistema.
+3. **Servicio propio** — ligero y portable; la responsabilidad de seguridad recae en el proyecto.
+
+## Decisión
+Servicio de Identidad propio que **sigue los estándares** de la industria:
+- Contraseñas con **Argon2**.
+- **Access token JWT** de vida corta (~15 min), firmado con **llave asimétrica**; llave pública publicada en `/.well-known/jwks.json`.
+- Claims: `sub` (usuario), `tenant_id`, `role`.
+- **Refresh token** de vida larga, guardado hasheado, con **rotación** en cada uso y revocable.
+- Cada servicio valida el JWT localmente con la llave pública, sin llamar a Identidad en cada petición.
+- Sin criptografía propia: solo librerías probadas para hash, firma y validación.
+
+## Consecuencias
+- Portable a cualquier entorno; consumo de recursos mínimo.
+- Como sigue estándares, puede reemplazarse por Cognito o Keycloak cambiando configuración en los demás servicios.
+- **Pendiente para después del MVP:** recuperación de contraseña, MFA, bloqueo por intentos fallidos, rotación de llaves de firma.
+- Nota: en una empresa con equipo y presupuesto, la recomendación sería un proveedor gestionado. Aquí se elige servicio propio por costo, portabilidad y aprendizaje.
