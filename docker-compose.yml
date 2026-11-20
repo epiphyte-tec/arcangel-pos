@@ -1,0 +1,25 @@
+name: arcangel-pos
+
+services:
+  postgres:
+    image: postgres:17
+    container_name: arcangel-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_ADMIN_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD}
+      DB_PASSWORD_IDENTIDAD: ${DB_PASSWORD_IDENTIDAD}
+      DB_PASSWORD_PRODUCTOS: ${DB_PASSWORD_PRODUCTOS}
+      DB_PASSWORD_VENTAS: ${DB_PASSWORD_VENTAS}
+      DB_PASSWORD_REPORTES: ${DB_PASSWORD_REPORTES}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_ADMIN_USER}"]
+      interval: 5s
+      retries: 10
+
+volumes:
+  pgdata:
