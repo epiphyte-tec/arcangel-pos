@@ -1,0 +1,12 @@
+# Secretos
+.env
+
+# Dependencias
+node_modules/
+
+# Logs
+*.log
+
+# Config
+config.local
+
