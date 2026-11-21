@@ -231,7 +231,7 @@ Table outbox {
   published_at timestamptz [note: 'Nulo = pendiente de publicar']
 
   indexes {
-    (published_at, created_at)
+    (created_at) [name: 'outbox_pending_idx', note: 'Indice PARCIAL: WHERE published_at IS NULL (solo pendientes)']
   }
   Note: 'Transactional outbox: el evento se escribe en la misma transaccion que el cambio; un proceso aparte lo publica.'
 }
