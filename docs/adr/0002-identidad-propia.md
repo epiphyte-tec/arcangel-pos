@@ -1,7 +1,7 @@
 # ADR-0002: Servicio de Identidad propio basado en estándares (JWT / JWKS)
 
 - **Estado:** Aceptado
-- **Fecha:** 2026-11-11
+- **Fecha:** 2026-11-11 (actualizado 2026-11-23)
 
 ## Contexto
 Todos los servicios deben estar protegidos: cada petición necesita un usuario autenticado, su tienda (`tenant_id`) y su rol. El sistema debe correr en un entorno permanente de costo casi nulo (un servidor pequeño) y no depender de un proveedor de nube.
@@ -19,9 +19,11 @@ Servicio de Identidad propio que **sigue los estándares** de la industria:
 - **Refresh token** de vida larga, guardado hasheado, con **rotación** en cada uso y revocable.
 - Cada servicio valida el JWT localmente con la llave pública, sin llamar a Identidad en cada petición.
 - Sin criptografía propia: solo librerías probadas para hash, firma y validación.
+- **Bloqueo temporal por intentos fallidos** (`failed_login_count`, `locked_until`): se adelanta al MVP por su bajo costo.
+- **Excepción controlada a Row-Level Security:** en el login (búsqueda por correo) y en el refresh (búsqueda por hash del token) todavía no se conoce el tenant. Solo en esas transacciones el servicio activa `app.auth_lookup = 'on'`, que permite **leer** `tenants`, `users` y `refresh_tokens` sin tenant. Cualquier escritura sigue exigiendo el tenant.
 
 ## Consecuencias
 - Portable a cualquier entorno; consumo de recursos mínimo.
 - Como sigue estándares, puede reemplazarse por Cognito o Keycloak cambiando configuración en los demás servicios.
-- **Pendiente para después del MVP:** recuperación de contraseña, MFA, bloqueo por intentos fallidos, rotación de llaves de firma.
+- **Pendiente para después del MVP:** recuperación de contraseña, MFA, rotación de llaves de firma.
 - Nota: en una empresa con equipo y presupuesto, la recomendación sería un proveedor gestionado. Aquí se elige servicio propio por costo, portabilidad y aprendizaje.
