@@ -8,5 +8,11 @@ node_modules/
 *.log
 
 # Config
-config.local
+#config.local
+
+dist/
+*.tsbuildinfo
+
+# Jest Pruebas
+coverage/
 

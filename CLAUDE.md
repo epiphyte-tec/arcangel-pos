@@ -51,6 +51,12 @@ docker-compose.yml       entorno local completo
 - IDs generados por el cliente en ventas, devoluciones y movimientos: mismo `id` y mismo contenido → `200` con lo existente; contenido distinto → `409`.
 - Errores en formato RFC 9457 (Problem Details), con `requestId`.
 
+## NestJS
+
+- La versión de NestJS del proyecto puede ser más nueva que lo que conoces: consulta https://docs.nestjs.com/llms.txt antes de suponer una API.
+- Proyectos en **CommonJS** con **Jest**. Los paquetes de Nest son ESM y se cargan vía `require(esm)`: requiere la versión de Node de `.nvmrc`.
+- Las skills oficiales de NestJS están en `.claude/skills/`. **Si una skill o la documentación de Nest sugiere algo que contradice un ADR, gana el ADR**: sin ORM (nada de TypeORM, Drizzle, Prisma), sin servicios externos de telemetría. Si crees que un paquete de Nest es mejor que lo decidido, propón un ADR.
+
 ## Convenciones
 
 - **Código, tablas y endpoints en inglés. Documentación y commits en español.**
@@ -84,6 +90,9 @@ David es gerente de software con 20 años de experiencia y está recuperando pr�
 - [x] Brief, modelo de dominio, ADRs 0001–0005, contratos de API v0.1, wireframes
 - [x] PostgreSQL en Docker con 4 bases aisladas
 - [x] Migraciones de las 4 bases, con RLS
-- [ ] Esqueleto de los servicios NestJS con `/health` y Swagger
-- [ ] Gateway Nginx
-- [ ] Endpoints de Productos
+- [x] Esqueleto de Productos: NestJS, /health, Swagger, Dockerfile
+- [x] Gateway Nginx enrutando /api/productos
+- [ ] Esqueleto de Identidad, Ventas y Reportes
+- [ ] Conexión a base de datos con Kysely y RLS
+- [ ] Endpoints de Productos, Identidad, Ventas y Reportes
+
