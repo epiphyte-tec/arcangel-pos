@@ -90,6 +90,9 @@ David es gerente de software con 20 años de experiencia y está recuperando pr�
 - [x] Brief, modelo de dominio, ADRs 0001–0005, contratos de API v0.1, wireframes
 - [x] PostgreSQL en Docker con 4 bases aisladas
 - [x] Migraciones de las 4 bases, con RLS
-- [ ] Esqueleto de los servicios NestJS con `/health` y Swagger
-- [ ] Gateway Nginx
-- [ ] Endpoints de Productos
+- [x] Esqueleto de Productos: NestJS, /health, Swagger, Dockerfile
+- [x] Gateway Nginx enrutando /api/productos
+- [ ] Esqueleto de Identidad, Ventas y Reportes
+- [ ] Conexión a base de datos con Kysely y RLS
+- [ ] Endpoints de Productos, Identidad, Ventas y Reportes
+
