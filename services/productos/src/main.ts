@@ -15,6 +15,8 @@ async function bootstrap() {
     .setDescription('Catálogo, existencias e importación de Excel. Contrato: docs/api/02-productos.md')
     .setVersion('0.1.0')
     .addBearerAuth()
+    .addServer('/api/productos', 'Vía gateway')
+    .addServer('/', 'Directo al servicio (desarrollo)')
     .build();
   SwaggerModule.setup('docs', app, () => SwaggerModule.createDocument(app, config));
 
