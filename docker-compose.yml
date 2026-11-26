@@ -27,6 +27,7 @@ services:
     environment:
       PORT: 3000
       DATABASE_URL: postgres://productos_svc:${DB_PASSWORD_PRODUCTOS}@postgres:5432/productos?sslmode=disable
+      DEV_TENANT_ID: 00000000-0000-0000-0000-000000000001
     depends_on:
       postgres:
         condition: service_healthy
