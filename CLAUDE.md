@@ -93,6 +93,8 @@ David es gerente de software con 20 años de experiencia y está recuperando pr�
 - [x] Migraciones de las 4 bases, con RLS
 - [x] Esqueleto de Productos: NestJS, /health, Swagger, Dockerfile
 - [x] Gateway Nginx enrutando /api/productos
+- [x] Productos conectado a la base (Kysely, RLS por transacción, readiness)
+- [x] GET /v1/products con datos reales, paginación y búsqueda
 - [ ] Esqueleto de Identidad, Ventas y Reportes
 - [ ] Conexión a base de datos con Kysely y RLS
 - [ ] Endpoints de Productos, Identidad, Ventas y Reportes
