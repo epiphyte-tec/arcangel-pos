@@ -10,6 +10,7 @@ Además de un producto real, es un **proyecto de portafolio**: la calidad del di
 |---|---|
 | Entender el producto y el alcance del MVP | `docs/01-product-brief.md` |
 | Tocar reglas de negocio o decidir en qué servicio va algo | `docs/02-domain-model.md` |
+| Escribir código dentro de un servicio (dónde va cada cosa) | `docs/03-arquitectura-de-servicios.md` |
 | Crear o cambiar un endpoint | `docs/api/00-convenciones.md` y el archivo del servicio en `docs/api/` |
 | Crear o cambiar tablas | `docs/db/<servicio>.dbml` y las migraciones existentes del servicio |
 | Diseñar una pantalla o un endpoint para ella | `docs/wireframes/` |
