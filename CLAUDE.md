@@ -10,6 +10,7 @@ Además de un producto real, es un **proyecto de portafolio**: la calidad del di
 |---|---|
 | Entender el producto y el alcance del MVP | `docs/01-product-brief.md` |
 | Tocar reglas de negocio o decidir en qué servicio va algo | `docs/02-domain-model.md` |
+| Escribir código dentro de un servicio (dónde va cada cosa) | `docs/03-arquitectura-de-servicios.md` |
 | Crear o cambiar un endpoint | `docs/api/00-convenciones.md` y el archivo del servicio en `docs/api/` |
 | Crear o cambiar tablas | `docs/db/<servicio>.dbml` y las migraciones existentes del servicio |
 | Diseñar una pantalla o un endpoint para ella | `docs/wireframes/` |
@@ -92,6 +93,8 @@ David es gerente de software con 20 años de experiencia y está recuperando pr�
 - [x] Migraciones de las 4 bases, con RLS
 - [x] Esqueleto de Productos: NestJS, /health, Swagger, Dockerfile
 - [x] Gateway Nginx enrutando /api/productos
+- [x] Productos conectado a la base (Kysely, RLS por transacción, readiness)
+- [x] GET /v1/products con datos reales, paginación y búsqueda
 - [ ] Esqueleto de Identidad, Ventas y Reportes
 - [ ] Conexión a base de datos con Kysely y RLS
 - [ ] Endpoints de Productos, Identidad, Ventas y Reportes
