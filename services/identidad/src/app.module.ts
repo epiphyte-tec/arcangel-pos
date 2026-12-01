@@ -7,8 +7,7 @@ import { HealthModule } from './health/health.module';
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     DatabaseModule,
-    HealthModule
-    
+    HealthModule,
   ],
 })
 export class AppModule {}

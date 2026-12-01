@@ -1,4 +1,10 @@
-import { Controller, Get, Inject, ServiceUnavailableException, VERSION_NEUTRAL } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Inject,
+  ServiceUnavailableException,
+  VERSION_NEUTRAL,
+} from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { sql } from 'kysely';
 import { DATABASE, type Database } from '../database/database.module';
@@ -21,7 +27,10 @@ export class HealthController {
       await sql`select 1`.execute(this.db);
       return { status: 'ok', database: 'ok' };
     } catch {
-      throw new ServiceUnavailableException({ status: 'error', database: 'unreachable' });
+      throw new ServiceUnavailableException({
+        status: 'error',
+        database: 'unreachable',
+      });
     }
   }
 }

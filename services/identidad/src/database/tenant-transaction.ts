@@ -2,7 +2,8 @@ import { Kysely, Transaction, sql } from 'kysely';
 import type { DB } from './db.types';
 
 // Formato UUID canónico (8-4-4-4-12 hex), sin exigir versión.
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Ejecuta `work` dentro de una transacción con `app.tenant_id` fijado,
@@ -22,7 +23,9 @@ export async function withTenant<T>(
     // al hacer COMMIT o ROLLBACK, Postgres lo descarta. Con `false` quedaría fijado
     // en la sesión, y como el pool reutiliza conexiones, la siguiente petición que
     // tomara esta conexión heredaría el tenant anterior y vería sus datos.
-    await sql`select set_config('app.tenant_id', ${tenantId}, true)`.execute(trx);
+    await sql`select set_config('app.tenant_id', ${tenantId}, true)`.execute(
+      trx,
+    );
 
     return work(trx);
   });
