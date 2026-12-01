@@ -3,21 +3,13 @@
  * Please do not edit it manually.
  */
 
-import type { ColumnType } from 'kysely';
+import type { ColumnType } from "kysely";
 
-export type AuthEventType =
-  | 'account_locked'
-  | 'login_failed'
-  | 'login_succeeded'
-  | 'logout'
-  | 'password_changed'
-  | 'token_refreshed'
-  | 'token_reuse_detected';
+export type AuthEventType = "account_locked" | "login_failed" | "login_succeeded" | "logout" | "password_changed" | "token_refreshed" | "token_reuse_detected";
 
-export type Generated<T> =
-  T extends ColumnType<infer S, infer I, infer U>
-    ? ColumnType<S, I | undefined, U>
-    : ColumnType<T, T | undefined, T>;
+export type Generated<T> = T extends ColumnType<infer S, infer I, infer U>
+  ? ColumnType<S, I | undefined, U>
+  : ColumnType<T, T | undefined, T>;
 
 export type Json = JsonValue;
 
@@ -31,13 +23,13 @@ export type JsonPrimitive = boolean | number | string | null;
 
 export type JsonValue = JsonArray | JsonObject | JsonPrimitive;
 
-export type TenantStatus = 'active' | 'suspended';
+export type TenantStatus = "active" | "suspended";
 
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
-export type UserRole = 'owner' | 'seller';
+export type UserRole = "owner" | "seller";
 
-export type UserStatus = 'active' | 'disabled';
+export type UserStatus = "active" | "disabled";
 
 export interface AuthEvents {
   created_at: Generated<Timestamp>;
