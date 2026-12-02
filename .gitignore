@@ -1,5 +1,6 @@
 # Secretos
 .env
+secrets/
 
 # Dependencias
 node_modules/
