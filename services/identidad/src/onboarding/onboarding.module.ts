@@ -1,10 +1,10 @@
 import { Module } from '@nestjs/common';
-import { AuthModule } from '../auth/auth.module';
 import { OnboardingRepository } from './onboarding.repository';
 import { OnboardingService } from './onboarding.service';
+import { PasswordModule } from '../auth/password.module';
 
 @Module({
-  imports: [AuthModule],
+  imports: [PasswordModule],
   providers: [OnboardingService, OnboardingRepository],
   exports: [OnboardingService],
 })

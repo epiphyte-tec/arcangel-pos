@@ -1,12 +1,14 @@
 import { Module } from '@nestjs/common';
 import { KeysModule } from '../keys/keys.module';
 import { AuthRepository } from './auth.repository';
-import { PasswordHasher } from './password-hasher.service';
 import { TokenService } from './token.service';
+import { PasswordModule } from './password.module';
+import { AuthController } from './auth.controller';
+import { AuthService } from './auth.service';
 
 @Module({
-  imports: [KeysModule],
-  providers: [PasswordHasher, TokenService, AuthRepository],
-  exports: [PasswordHasher],
+  imports: [KeysModule, PasswordModule],
+  controllers: [AuthController],
+  providers: [AuthService, TokenService, AuthRepository],
 })
 export class AuthModule {}
