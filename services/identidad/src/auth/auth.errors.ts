@@ -13,3 +13,11 @@ export class AccountLockedError extends Error {
     this.name = 'AccountLockedError';
   }
 }
+
+/** Refresh token inexistente, vencido, revocado o reusado: todos dan el mismo error. */
+export class InvalidRefreshTokenError extends Error {
+  constructor() {
+    super('Sesión inválida o expirada.');
+    this.name = 'InvalidRefreshTokenError';
+  }
+}

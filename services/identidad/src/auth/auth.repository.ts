@@ -41,6 +41,21 @@ export interface InsertAuthEventData {
   userAgent: string | null;
 }
 
+export interface RefreshTokenForRefresh {
+  id: string;
+  tenant_id: string;
+  user_id: string;
+  family_id: string;
+  device_name: string | null;
+  expires_at: Date;
+  used_at: Date | null;
+  revoked_at: Date | null;
+  display_name: string;
+  role: UserRole;
+  user_status: UserStatus;
+  tenant_status: TenantStatus;
+}
+
 /**
  * Lecturas y escrituras del login.
  * No abre transacciones ni decide reglas: el service abre la transacción
@@ -173,5 +188,92 @@ export class AuthRepository {
         user_agent: data.userAgent,
       })
       .execute();
+  }
+
+  /**
+   * Busca un refresh token por su hash (SHA-256), junto con el usuario y la
+   * tienda. Se llama dentro de `withAuthLookup`: todavía no se conoce el tenant.
+   * Regresa el token aunque esté usado, revocado o vencido: decidir qué hacer
+   * en cada caso (p. ej. detectar reúso) le toca al service.
+   */
+  findRefreshTokenByHash(
+    trx: Transaction<DB>,
+    tokenHash: string,
+  ): Promise<RefreshTokenForRefresh | undefined> {
+    return trx
+      .selectFrom('refresh_tokens')
+      .innerJoin('users', 'users.id', 'refresh_tokens.user_id')
+      .innerJoin('tenants', 'tenants.id', 'refresh_tokens.tenant_id')
+      .select([
+        'refresh_tokens.id',
+        'refresh_tokens.tenant_id',
+        'refresh_tokens.user_id',
+        'refresh_tokens.family_id',
+        'refresh_tokens.device_name',
+        'refresh_tokens.expires_at',
+        'refresh_tokens.used_at',
+        'refresh_tokens.revoked_at',
+        'users.display_name',
+        'users.role',
+        'users.status as user_status',
+        'tenants.status as tenant_status',
+      ])
+      .where('refresh_tokens.token_hash', '=', tokenHash)
+      .executeTakeFirst();
+  }
+
+  /**
+   * Marca el token como usado, solo si nadie lo ha usado ni revocado.
+   * Regresa true si esta llamada lo marcó, false si ya estaba usado o revocado.
+   *
+   * La condición va en el WHERE y no en una lectura previa ("leer used_at,
+   * y si es null, escribir"): entre la lectura y la escritura otra petición
+   * podría usar el mismo token, y las dos verían null. En un solo UPDATE,
+   * Postgres bloquea la fila: la segunda petición espera, vuelve a evaluar el
+   * WHERE con el valor ya confirmado (used_at ya no es null) y afecta 0 filas.
+   * Solo una petición puede ganar.
+   *
+   * Debe llamarse dentro de `withTenant`. Dentro de `withAuthLookup`, RLS
+   * oculta la fila y regresa false sin error: el service lo confundiría con
+   * un reúso del token.
+   */
+  async markRefreshTokenUsed(
+    trx: Transaction<DB>,
+    id: string,
+  ): Promise<boolean> {
+    const result = await trx
+      .updateTable('refresh_tokens')
+      .set({ used_at: sql<Date>`now()` })
+      .where('id', '=', id)
+      .where('used_at', 'is', null)
+      .where('revoked_at', 'is', null)
+      .executeTakeFirst();
+
+    return result.numUpdatedRows === 1n;
+  }
+
+  /**
+   * Revoca todos los tokens de la familia que aún no están revocados.
+   * Regresa cuántas filas cambió. 0 no es un error: la familia pudo haberse
+   * revocado antes (otro reúso, un logout), y los ya revocados conservan su
+   * fecha y motivo originales.
+   * `reason` debe caber en revoked_reason (varchar(50)).
+   */
+  async revokeRefreshTokenFamily(
+    trx: Transaction<DB>,
+    familyId: string,
+    reason: string,
+  ): Promise<number> {
+    const result = await trx
+      .updateTable('refresh_tokens')
+      .set({
+        revoked_at: sql<Date>`now()`,
+        revoked_reason: reason,
+      })
+      .where('family_id', '=', familyId)
+      .where('revoked_at', 'is', null)
+      .executeTakeFirst();
+
+    return Number(result.numUpdatedRows);
   }
 }
