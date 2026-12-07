@@ -5,10 +5,11 @@ import { TokenService } from './token.service';
 import { PasswordModule } from './password.module';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
+import { SessionsService } from './sessions.service';
 
 @Module({
   imports: [KeysModule, PasswordModule],
   controllers: [AuthController],
-  providers: [AuthService, TokenService, AuthRepository],
+  providers: [AuthService, TokenService, AuthRepository, SessionsService],
 })
 export class AuthModule {}

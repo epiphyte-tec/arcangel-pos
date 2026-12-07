@@ -27,3 +27,9 @@ Servicio de Identidad propio que **sigue los estándares** de la industria:
 - Como sigue estándares, puede reemplazarse por Cognito o Keycloak cambiando configuración en los demás servicios.
 - **Pendiente para después del MVP:** recuperación de contraseña, MFA, rotación de llaves de firma.
 - Nota: en una empresa con equipo y presupuesto, la recomendación sería un proveedor gestionado. Aquí se elige servicio propio por costo, portabilidad y aprendizaje.
+
+### Sesiones (fase 5)
+- Rotación de refresh tokens con detección de reúso: un token ya canjeado revoca toda su familia.
+- Vida máxima absoluta de la sesión: 14 días desde el login. La rotación hereda `expires_at`, no lo extiende.
+- Después de un logout, el access token sigue siendo válido hasta su expiración (máximo 15 min). Es el costo aceptado de JWT sin estado.
+- El cliente debe hacer un solo refresh a la vez: dos refresh simultáneos con el mismo token se interpretan como reúso y cierran la sesión.
