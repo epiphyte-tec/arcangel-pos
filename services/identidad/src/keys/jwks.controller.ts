@@ -1,5 +1,6 @@
 import { Controller, Get, Header, VERSION_NEUTRAL } from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Public } from '../auth/public.decorator';
 import { SigningKeysService, type Jwks } from './signing-keys.service';
 
 /**
@@ -8,6 +9,7 @@ import { SigningKeysService, type Jwks } from './signing-keys.service';
  * llaves públicas.
  */
 @ApiTags('auth')
+@Public()
 @Controller({ path: '.well-known', version: VERSION_NEUTRAL })
 export class JwksController {
   constructor(private readonly signingKeys: SigningKeysService) {}

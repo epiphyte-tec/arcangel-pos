@@ -3,6 +3,7 @@ import { sql, type Kysely, type Transaction } from 'kysely';
 import type {
   AuthEventType,
   DB,
+  RevokeReason,
   TenantStatus,
   UserRole,
   UserStatus,
@@ -57,7 +58,7 @@ export interface RefreshTokenForRefresh {
 }
 
 /**
- * Lecturas y escrituras del login.
+ * Lecturas, escrituras y sesiones del login.
  * No abre transacciones ni decide reglas: el service abre la transacción
  * (`withAuthLookup` para buscar, `withTenant` para escribir) y pasa `trx`.
  */
@@ -262,7 +263,7 @@ export class AuthRepository {
   async revokeRefreshTokenFamily(
     trx: Transaction<DB>,
     familyId: string,
-    reason: string,
+    reason: RevokeReason,
   ): Promise<number> {
     const result = await trx
       .updateTable('refresh_tokens')

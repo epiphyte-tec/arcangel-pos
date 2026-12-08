@@ -25,7 +25,8 @@ describe('TokenService', () => {
     const input = {
       userId: '0193a1b2-0000-7000-8000-000000000001',
       tenantId: '0193a1b2-0000-7000-8000-0000000000aa',
-      role: 'owner',
+      role: 'owner' as const,
+      sessionId: '0193a1b2-0000-7000-8000-0000000000f0',
     };
 
     it('firma un JWT verificable con la llave pública', async () => {
@@ -59,6 +60,7 @@ describe('TokenService', () => {
         sub: input.userId,
         tenant_id: input.tenantId,
         role: input.role,
+        sid: input.sessionId,
         iss: 'arcangel-identidad',
         aud: 'arcangel-api',
       });

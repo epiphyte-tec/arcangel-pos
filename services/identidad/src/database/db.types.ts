@@ -29,6 +29,8 @@ export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
 export type UserRole = "owner" | "seller";
 
+export type RevokeReason = 'logout' | 'reuse_detected' | 'user_inactive';
+
 export type UserStatus = "active" | "disabled";
 
 export interface AuthEvents {
