@@ -1,0 +1,9 @@
+# El contexto de build es la raíz del repo: excluir todo lo que no debe entrar a una imagen.
+**/node_modules
+**/dist
+**/coverage
+**/.env
+secrets/
+.git/
+docs/
+.claude/

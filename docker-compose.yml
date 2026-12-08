@@ -22,7 +22,9 @@ services:
       retries: 10
 
   productos:
-    build: ./services/productos
+    build:
+      context: .
+      dockerfile: services/productos/Dockerfile
     container_name: arcangel-productos
     environment:
       PORT: 3000
@@ -34,7 +36,9 @@ services:
     restart: unless-stopped
 
   identidad:
-    build: ./services/identidad
+    build:
+      context: .
+      dockerfile: services/identidad/Dockerfile
     container_name: arcangel-identidad
     environment:
       PORT: 3000

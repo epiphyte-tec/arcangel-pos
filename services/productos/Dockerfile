@@ -1,22 +1,32 @@
-# ---------- Etapa 1: compilar ----------
+# Contexto de build: la RAÍZ del repo (docker-compose.yml: context: .).
+
+# --- build: dependencias completas, compilación ---
 FROM node:26-alpine AS build
-WORKDIR /app
-
+WORKDIR /repo
+# Primero solo los manifiestos de TODOS los workspaces: npm ci valida el
+# lockfile contra todos, y esta capa se cachea mientras no cambien dependencias.
 COPY package.json package-lock.json ./
-RUN npm ci --ignore-scripts
+COPY services/identidad/package.json services/identidad/
+COPY services/productos/package.json services/productos/
+RUN npm ci --ignore-scripts --workspace productos
+COPY services/productos services/productos
+RUN npm run build --workspace productos
 
-COPY . .
-RUN npm run build && npm prune --omit=dev
+# --- deps: solo dependencias de producción ---
+FROM node:26-alpine AS deps
+WORKDIR /repo
+COPY package.json package-lock.json ./
+COPY services/identidad/package.json services/identidad/
+COPY services/productos/package.json services/productos/
+RUN npm ci --ignore-scripts --omit=dev --workspace productos
 
-# ---------- Etapa 2: imagen final ----------
+# --- imagen final ---
 FROM node:26-alpine
 ENV NODE_ENV=production
-WORKDIR /app
-
-COPY --from=build --chown=node:node /app/package.json ./
-COPY --from=build --chown=node:node /app/node_modules ./node_modules
-COPY --from=build --chown=node:node /app/dist ./dist
-
+WORKDIR /repo
+COPY --from=deps --chown=node:node /repo ./
+COPY --from=build --chown=node:node /repo/services/productos/dist ./services/productos/dist
+WORKDIR /repo/services/productos
 USER node
 EXPOSE 3000
 
