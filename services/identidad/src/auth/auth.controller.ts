@@ -54,7 +54,7 @@ export class AuthController {
   async login(
     @Body() dto: LoginRequestDto,
     @Ip() ip: string,
-   @UserAgent() userAgent: string | null,
+    @UserAgent() userAgent: string | null,
   ): Promise<LoginResponseDto> {
     try {
       const result = await this.authService.login({
