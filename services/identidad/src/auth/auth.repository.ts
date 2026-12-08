@@ -3,11 +3,27 @@ import { sql, type Kysely, type Transaction } from 'kysely';
 import type {
   AuthEventType,
   DB,
-  RevokeReason,
   TenantStatus,
   UserRole,
   UserStatus,
 } from '../database/db.types';
+
+/**
+ * Motivos para revocar refresh tokens. Vive aquí y no en db.types.ts porque
+ * ese archivo lo genera kysely-codegen, y en la base revoked_reason es
+ * varchar(50), no un enum: el siguiente codegen borraría el tipo.
+ */
+export type RevokeReason =
+  | 'logout'
+  | 'reuse_detected'
+  | 'user_inactive'
+  | 'password_changed';
+
+export interface UserCredentials {
+  password_hash: string;
+  status: UserStatus;
+  locked_until: Date | null;
+}
 
 export interface UserForLogin {
   id: string;
@@ -58,9 +74,10 @@ export interface RefreshTokenForRefresh {
 }
 
 /**
- * Lecturas, escrituras y sesiones del login.
+ * Credenciales y sesiones: login, refresh, logout y cambio de contraseña.
  * No abre transacciones ni decide reglas: el service abre la transacción
- * (`withAuthLookup` para buscar, `withTenant` para escribir) y pasa `trx`.
+ * (`withAuthLookup` para buscar sin tenant, `withTenant` para todo lo demás)
+ * y pasa `trx`.
  */
 @Injectable()
 export class AuthRepository {
@@ -272,6 +289,81 @@ export class AuthRepository {
         revoked_reason: reason,
       })
       .where('family_id', '=', familyId)
+      .where('revoked_at', 'is', null)
+      .executeTakeFirst();
+
+    return Number(result.numUpdatedRows);
+  }
+
+  /**
+   * Credenciales del usuario autenticado (p. ej. para pedir la contraseña
+   * actual antes de cambiarla). Se llama dentro de `withTenant`.
+   *
+   * Filtra por tenant_id además de id aunque RLS ya lo haga: defensa en
+   * profundidad. Si RLS se desactivara por error (una política mal escrita,
+   * una conexión con un rol que la ignora), esta consulta seguiría sin poder
+   * leer un usuario de otra tienda.
+   */
+  findCredentialsById(
+    trx: Transaction<DB>,
+    tenantId: string,
+    userId: string,
+  ): Promise<UserCredentials | undefined> {
+    return trx
+      .selectFrom('users')
+      .select(['password_hash', 'status', 'locked_until'])
+      .where('tenant_id', '=', tenantId)
+      .where('id', '=', userId)
+      .executeTakeFirst();
+  }
+
+  /**
+   * Guarda el hash nuevo y limpia el bloqueo: quien cambia la contraseña ya
+   * demostró conocer la actual.
+   */
+  async updatePassword(
+    trx: Transaction<DB>,
+    userId: string,
+    passwordHash: string,
+  ): Promise<void> {
+    const result = await trx
+      .updateTable('users')
+      .set({
+        password_hash: passwordHash,
+        password_changed_at: sql<Date>`now()`,
+        failed_login_count: 0,
+        locked_until: null,
+      })
+      .where('id', '=', userId)
+      .executeTakeFirst();
+
+    // Mismo motivo que en registerFailedAttempt: 0 filas es un error de
+    // programación (usuario inexistente o transacción sin app.tenant_id).
+    if (result.numUpdatedRows === 0n) {
+      throw new Error(`updatePassword no actualizó al usuario ${userId}.`);
+    }
+  }
+
+  /**
+   * Revoca todas las sesiones del usuario excepto la familia `keepFamilyId`
+   * (la sesión desde la que se hizo el cambio). Solo toca tokens aún no
+   * revocados, para conservar la fecha y el motivo de revocaciones anteriores.
+   * Regresa cuántas filas cambió; 0 no es un error (no había otras sesiones).
+   */
+  async revokeOtherUserSessions(
+    trx: Transaction<DB>,
+    userId: string,
+    keepFamilyId: string,
+    reason: RevokeReason,
+  ): Promise<number> {
+    const result = await trx
+      .updateTable('refresh_tokens')
+      .set({
+        revoked_at: sql<Date>`now()`,
+        revoked_reason: reason,
+      })
+      .where('user_id', '=', userId)
+      .where('family_id', '<>', keepFamilyId)
       .where('revoked_at', 'is', null)
       .executeTakeFirst();
 

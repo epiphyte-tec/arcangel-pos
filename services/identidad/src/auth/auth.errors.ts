@@ -29,3 +29,19 @@ export class InvalidAccessTokenError extends Error {
     this.name = 'InvalidAccessTokenError';
   }
 }
+
+/** La contraseña actual no coincide (cambio de contraseña). */
+export class InvalidCurrentPasswordError extends Error {
+  constructor() {
+    super('La contraseña actual es incorrecta.');
+    this.name = 'InvalidCurrentPasswordError';
+  }
+}
+
+/** La contraseña nueva es igual a la actual. */
+export class SamePasswordError extends Error {
+  constructor() {
+    super('La contraseña nueva debe ser distinta de la actual.');
+    this.name = 'SamePasswordError';
+  }
+}
