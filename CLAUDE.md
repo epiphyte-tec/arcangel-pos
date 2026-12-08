@@ -15,6 +15,7 @@ Además de un producto real, es un **proyecto de portafolio**: la calidad del di
 | Crear o cambiar tablas | `docs/db/<servicio>.dbml` y las migraciones existentes del servicio |
 | Diseñar una pantalla o un endpoint para ella | `docs/wireframes/` |
 | Proponer algo que contradiga una decisión | `docs/adr/` (y propone un ADR nuevo, no lo cambies en silencio) |
+| Agregar una dependencia o código compartido entre servicios | `docs/adr/0006-monorepo-npm-workspaces.md` |
 
 ## Estructura
 
@@ -22,8 +23,10 @@ Además de un producto real, es un **proyecto de portafolio**: la calidad del di
 docs/                    brief, modelo de dominio, ADRs, contratos de API, diagramas, wireframes
 infra/postgres/init/     creación de las 4 bases y sus usuarios (solo en el primer arranque)
 infra/gateway/           configuración de Nginx (API Gateway)
-services/<servicio>/     una app NestJS por servicio, con su .env y db/migrations/
-docker-compose.yml       entorno local completo
+packages/                código compartido entre servicios (npm workspaces, ADR-0006)
+services/<servicio>/     una app NestJS por servicio, con su .env, db/migrations/ y Dockerfile
+package.json             raíz del monorepo: workspaces y scripts globales; lockfile único
+docker-compose.yml       entorno local completo (los builds usan la raíz como contexto)
 ```
 
 ## Reglas no negociables
@@ -32,6 +35,7 @@ docker-compose.yml       entorno local completo
 - Cada servicio es dueño de su base de datos. Nunca consultes la base de otro servicio: usa su API o sus eventos.
 - Comunicación asíncrona con **outbox** (escribir el evento en la misma transacción que el cambio) e **idempotencia** con `processed_events` al consumir.
 - El gateway (Nginx) solo enruta: sin lógica de negocio. Cada servicio valida el JWT por su cuenta.
+- El código que usan dos o más servicios vive en `packages/`, nunca copiado. Las dependencias se instalan **desde la raíz**: hay un solo `package-lock.json` (ADR-0006).
 
 **Datos y SQL** (ADR-0001, ADR-0004)
 - SQL como fuente de verdad: migraciones en `.sql` con **dbmate**, consultas con **Kysely**. Sin ORM.
@@ -82,13 +86,18 @@ docker-compose.yml       entorno local completo
 ## Comandos
 
 ```bash
-docker compose up -d                 # levantar el entorno local
-docker compose ps                    # estado (postgres debe estar healthy)
-cd services/<servicio> && dbmate up  # aplicar migraciones (lee el .env del servicio)
-dbmate status | dbmate rollback      # ver estado / deshacer la última
+npm install                                 # desde la RAÍZ: instala todos los workspaces
+npm install <paquete> -w <servicio>         # agregar una dependencia a un servicio (ej. -w productos)
+npm run build | npm test | npm run lint     # desde la raíz: todos los workspaces, en orden
 
+docker compose up -d                        # levantar el entorno local
+docker compose ps                           # estado (todo debe estar healthy)
 docker compose up -d --build <servicio>     # reconstruir solo lo que cambió (el contenedor corre la imagen, no tu src/)
 docker compose logs <servicio> --tail 60    # primer paso si un contenedor queda unhealthy
+
+cd services/<servicio> && dbmate up         # aplicar migraciones (lee el .env del servicio)
+dbmate status | dbmate rollback             # ver estado / deshacer la última
+
 services/identidad/scripts/smoke-*.sh       # pruebas de humo de Identidad (solo imprimen códigos HTTP)
 ```
 
@@ -120,9 +129,10 @@ David es gerente de software con 20 años de experiencia y está recuperando pr�
   - `POST /v1/auth/logout` idempotente
   - Guard JWT global con `@Public()`, `GET /v1/me`, `POST /v1/me/password` (revoca las demás sesiones)
   - Pruebas de humo en `services/identidad/scripts/`
+- [x] Monorepo con npm workspaces; imágenes construidas desde la raíz (ADR-0006)
 
 ### Siguiente
-1. **Productos valida el JWT** vía JWKS remoto; eliminar `DEV_TENANT_ID`; costo visible solo para `owner`. Decidir: copiar el verificador o crear `packages/`.
+1. **packages/auth**: extraer de Identidad el verificador, el guard, @Public() y @CurrentUser(). Después, Productos lo usa con JWKS remoto, se elimina DEV_TENANT_ID y el costo se muestra solo a owner.
 2. **CI con GitHub Actions:** lint, pruebas y build por servicio; `npm audit`.
 3. **Errores RFC 9457 (Problem Details)** con `requestId`, como filtro global compartido.
 4. **Productos, resto del MVP:** marcas y líneas, alta y edición de productos, entradas de mercancía, traspasos, ajustes, importación de Excel.
