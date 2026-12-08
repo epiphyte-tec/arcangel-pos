@@ -1,7 +1,7 @@
 # ADR-0002: Servicio de Identidad propio basado en estándares (JWT / JWKS)
 
 - **Estado:** Aceptado
-- **Fecha:** 2026-11-11 (actualizado 2026-11-23)
+- **Fecha:** 2026-11-11 (actualizado 2026-12-08)
 
 ## Contexto
 Todos los servicios deben estar protegidos: cada petición necesita un usuario autenticado, su tienda (`tenant_id`) y su rol. El sistema debe correr en un entorno permanente de costo casi nulo (un servidor pequeño) y no depender de un proveedor de nube.
@@ -33,3 +33,12 @@ Servicio de Identidad propio que **sigue los estándares** de la industria:
 - Vida máxima absoluta de la sesión: 14 días desde el login. La rotación hereda `expires_at`, no lo extiende.
 - Después de un logout, el access token sigue siendo válido hasta su expiración (máximo 15 min). Es el costo aceptado de JWT sin estado.
 - El cliente debe hacer un solo refresh a la vez: dos refresh simultáneos con el mismo token se interpretan como reúso y cierran la sesión.
+
+### Contraseñas y cuenta propia (fase 5B)
+- Política: mínimo 12 y máximo 200 caracteres, **sin reglas de composición** (NIST SP 800-63B: la longitud aporta más que "una mayúscula y un símbolo").
+- `POST /v1/me/password` pide la contraseña actual aunque haya un token válido: un access token robado no basta para quedarse con la cuenta.
+- Un fallo de la contraseña actual suma al **mismo contador de bloqueo** que el login; si no, el endpoint permitiría fuerza bruta con un token robado.
+- La contraseña actual incorrecta responde **400**, no 401, para que el cliente no confunda el error con una sesión vencida.
+- El cambio revoca todas las sesiones del usuario **excepto la actual**, identificada por el claim `sid` (el `family_id` de la sesión).
+- Todo endpoint exige JWT por defecto (guard global); los públicos se declaran con `@Public()`.
+- Pendiente: revisar las contraseñas nuevas contra listas de contraseñas filtradas.

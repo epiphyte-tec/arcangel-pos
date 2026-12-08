@@ -40,12 +40,26 @@ docker-compose.yml       entorno local completo
 - Dinero: `numeric(12,2)` en la base y **texto decimal** en JSON (`"800.00"`). Nunca `float` ni `number`.
 - Tablas de historia (movimientos, ventas, pagos, devoluciones, bitácora) son de solo INSERT.
 
+**Patrones de servicios** (`docs/03-arquitectura-de-servicios.md`)
+- Los repositories no abren transacciones ni deciden reglas: reciben `trx`. Las abre el service con `withTenant` (o `withAuthLookup`, solo en Identidad).
+- Además de RLS, las consultas filtran explícitamente por `tenant_id` (defensa en profundidad).
+- **Nada lento dentro de una transacción**: Argon2, llamadas HTTP o firmas van fuera, para no retener conexiones del pool.
+- **Los errores que deben dejar rastro se lanzan después del commit.** Si se lanzan dentro del callback de la transacción, el rollback borra el contador, el evento o la revocación.
+- Contadores y "usar una sola vez": un solo `UPDATE` condicional y atómico (`... WHERE used_at IS NULL`), nunca "leer y luego escribir".
+- Un `UPDATE` que debe afectar una fila y afecta 0 es un error de programación (probablemente RLS ocultó la fila): lánzalo, no lo ignores.
+- Respuestas con **allow-list explícita** en el controller: nunca devolver la fila de la base tal cual.
+- Los servicios lanzan errores de dominio (`auth.errors.ts`); el controller los traduce a HTTP.
+- Un módulo importa solo lo que usa, y solo puede inyectar lo que otro módulo **exporta**.
+
 **Multi-tenant y seguridad** (ADR-0002)
 - El `tenant_id` sale **siempre del JWT**. Nunca del body, la URL ni un header.
 - Cada transacción empieza con `SELECT set_config('app.tenant_id', $1, true)`. El `true` es obligatorio (solo esa transacción; con un pool de conexiones, `false` filtraría el tenant a otra petición).
 - La única excepción a RLS es `app.auth_lookup` en Identidad, solo para login y refresh, solo lectura.
 - El costo y la ganancia solo se devuelven al rol `owner`.
 - Nunca registres contraseñas, tokens ni hashes en logs o eventos.
+- **Todo endpoint exige JWT por defecto** (guard global). Los públicos se marcan explícitamente con `@Public()`; hoy solo: health, JWKS, login, refresh y logout.
+- El verificador JWT fija `algorithms: ['RS256']`, y valida `iss`, `aud`, `exp` y la forma de los claims. Nunca aceptes el `alg` que trae el token.
+- Errores de autenticación: siempre el mismo mensaje, sin importar la causa (no revelar si el correo existe ni por qué falló un token).
 
 **API** (`docs/api/00-convenciones.md`)
 - Rutas `/v1/...`, recursos en inglés, plural y kebab-case. JSON en camelCase.
@@ -72,6 +86,10 @@ docker compose up -d                 # levantar el entorno local
 docker compose ps                    # estado (postgres debe estar healthy)
 cd services/<servicio> && dbmate up  # aplicar migraciones (lee el .env del servicio)
 dbmate status | dbmate rollback      # ver estado / deshacer la última
+
+docker compose up -d --build <servicio>     # reconstruir solo lo que cambió (el contenedor corre la imagen, no tu src/)
+docker compose logs <servicio> --tail 60    # primer paso si un contenedor queda unhealthy
+services/identidad/scripts/smoke-*.sh       # pruebas de humo de Identidad (solo imprimen códigos HTTP)
 ```
 
 ## Cómo colaborar con David
@@ -86,16 +104,47 @@ David es gerente de software con 20 años de experiencia y está recuperando pr�
 - **Sé directo:** si algo que pide contradice una decisión documentada o es mala práctica, dilo y explica la alternativa.
 - Si una decisión cambia, el cambio incluye actualizar el documento correspondiente en `docs/`.
 
+
 ## Estado actual
 
+### Hecho
 - [x] Brief, modelo de dominio, ADRs 0001–0005, contratos de API v0.1, wireframes
-- [x] PostgreSQL en Docker con 4 bases aisladas
-- [x] Migraciones de las 4 bases, con RLS
-- [x] Esqueleto de Productos: NestJS, /health, Swagger, Dockerfile
-- [x] Gateway Nginx enrutando /api/productos
-- [x] Productos conectado a la base (Kysely, RLS por transacción, readiness)
-- [x] GET /v1/products con datos reales, paginación y búsqueda
-- [ ] Esqueleto de Identidad, Ventas y Reportes
-- [ ] Conexión a base de datos con Kysely y RLS
-- [ ] Endpoints de Productos, Identidad, Ventas y Reportes
+- [x] PostgreSQL en Docker: 4 bases aisladas, migraciones con dbmate y RLS en todas
+- [x] Gateway Nginx: enrutamiento, `X-Request-Id`, límites de peticiones (`api` y `login`) con 429
+- [x] **Productos:** esqueleto NestJS, Kysely con RLS por transacción, `/health` y `/health/ready`, `GET /v1/products` con paginación y búsqueda
+- [x] **Identidad (completo para el MVP):**
+  - Llave RS256 como Docker secret, JWKS público en `/.well-known/jwks.json`
+  - CLI `create-owner` para dar de alta la tienda inicial
+  - `POST /v1/auth/login`: Argon2id, tiempo igualado, bloqueo tras 5 intentos, bitácora `auth_events`
+  - `POST /v1/auth/refresh`: rotación con detección de reúso (revoca la familia)
+  - `POST /v1/auth/logout` idempotente
+  - Guard JWT global con `@Public()`, `GET /v1/me`, `POST /v1/me/password` (revoca las demás sesiones)
+  - Pruebas de humo en `services/identidad/scripts/`
+
+### Siguiente
+1. **Productos valida el JWT** vía JWKS remoto; eliminar `DEV_TENANT_ID`; costo visible solo para `owner`. Decidir: copiar el verificador o crear `packages/`.
+2. **CI con GitHub Actions:** lint, pruebas y build por servicio; `npm audit`.
+3. **Errores RFC 9457 (Problem Details)** con `requestId`, como filtro global compartido.
+4. **Productos, resto del MVP:** marcas y líneas, alta y edición de productos, entradas de mercancía, traspasos, ajustes, importación de Excel.
+5. **Ventas:** esqueleto, venta idempotente con pagos, outbox.
+6. **Mensajería:** RabbitMQ, relay del outbox y consumidores idempotentes (Productos descuenta existencias, Reportes proyecta).
+7. **Reportes:** esqueleto y read model ("Mi día", ventas por día, ganancia).
+8. **Despliegue de la demo:** VPS con el mismo `docker compose`, HTTPS (ADR nuevo).
+9. **AWS con IaC.**
+10. **Fronts:** web de administración y app móvil POS.
+
+### Deuda técnica conocida
+- `DEV_TENANT_ID` en Productos (se elimina en el paso 1).
+- Código duplicado entre servicios: `database/`, `health/` y pronto el verificador JWT (`packages/`).
+- `auth.service.spec.ts` y `sessions.service.spec.ts` imitan funciones internas de Kysely; migrarlos a `jest.mock` de `withTenant` y `withAuthLookup`, como `password-change.service.spec.ts`.
+- `sessions.service.spec.ts`: faltan los casos de token vencido, usuario inactivo y logout válido.
+- Los errores todavía no usan Problem Details (paso 3).
+- `X-Powered-By: Express` visible: quitarlo en el endurecimiento.
+- Un solo rol de base de datos por servicio: separar el rol de migraciones del de la aplicación (ADR futuro).
+- Evaluar `@nestjs/outbox` e `@nestjs/idempotency` antes de construir el relay propio.
+
+### Limitaciones aceptadas (documentadas en ADR-0002)
+- El 423 de bloqueo revela que el correo existe.
+- Un access token sigue válido hasta 15 min después del logout o del cambio de contraseña.
+- Dos refresh simultáneos con el mismo token se interpretan como reúso: el cliente debe serializarlos.
 
