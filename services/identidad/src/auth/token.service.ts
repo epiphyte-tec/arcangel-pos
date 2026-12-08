@@ -13,6 +13,15 @@ export interface AccessTokenClaims {
   userId: string;
   tenantId: string;
   role: UserRole;
+  /**
+   * Va en el JWT como `sid`: el family_id de la sesión (todos los refresh
+   * tokens de una misma sesión comparten family_id). `sid` es un claim
+   * estándar de OpenID Connect para identificar la sesión.
+   * Lo usaremos al cambiar la contraseña: con el `sid` del access token
+   * sabemos cuál es la sesión actual, para revocar todas las demás familias
+   * del usuario y conservar solo esta.
+   */
+  sessionId: string;
 }
 
 export interface IssuedAccessToken {
@@ -50,10 +59,11 @@ export class TokenService {
     userId,
     tenantId,
     role,
+    sessionId,
   }: AccessTokenClaims): Promise<IssuedAccessToken> {
     const { key, kid } = this.signingKeys.getSigningKey();
 
-    const token = await new SignJWT({ tenant_id: tenantId, role })
+    const token = await new SignJWT({ tenant_id: tenantId, role, sid: sessionId })
       .setProtectedHeader({ alg: 'RS256', kid, typ: 'JWT' })
       .setSubject(userId)
       .setIssuer(this.issuer)

@@ -8,8 +8,10 @@ import {
 import { ApiTags } from '@nestjs/swagger';
 import { sql } from 'kysely';
 import { DATABASE, type Database } from '../database/database.module';
+import { Public } from '../auth/public.decorator';
 
 @ApiTags('health')
+@Public()
 @Controller({ path: 'health', version: VERSION_NEUTRAL })
 export class HealthController {
   constructor(@Inject(DATABASE) private readonly db: Database) {}

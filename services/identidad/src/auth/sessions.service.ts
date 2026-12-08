@@ -153,6 +153,7 @@ export class SessionsService {
       userId: current.user_id,
       tenantId: current.tenant_id,
       role: current.role,
+      sessionId: current.family_id
     });
 
     return {
