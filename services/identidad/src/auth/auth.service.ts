@@ -8,11 +8,11 @@ import { AccountLockedError, InvalidCredentialsError } from './auth.errors';
 import { AuthRepository } from './auth.repository';
 import { PasswordHasher } from './password-hasher.service';
 import { TokenService } from './token.service';
-
-const MAX_FAILED_ATTEMPTS = 5;
-const LOCK_MINUTES = 15;
-const USER_AGENT_MAX_LENGTH = 300;
-const familyId = randomUUID();
+import {
+  LOCK_MINUTES,
+  MAX_FAILED_ATTEMPTS,
+  USER_AGENT_MAX_LENGTH,
+} from './auth.constants';
 
 export interface LoginInput {
   email: string;
@@ -163,6 +163,9 @@ export class AuthService implements OnModuleInit {
 
     // 7. Éxito: sesión nueva, así que una familia de refresh tokens nueva.
     const refresh = this.tokens.createRefreshToken();
+    // Una por login, dentro del método: a nivel de módulo se calcularía una
+    // sola vez y todas las sesiones del proceso compartirían familia.
+    const familyId = randomUUID();
 
     await withTenant(this.db, user.tenant_id, async (trx) => {
       await this.repository.registerSuccessfulLogin(trx, user.id);
@@ -185,7 +188,7 @@ export class AuthService implements OnModuleInit {
       userId: user.id,
       tenantId: user.tenant_id,
       role: user.role,
-      sessionId: familyId
+      sessionId: familyId,
     });
 
     return {

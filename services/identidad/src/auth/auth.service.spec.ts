@@ -204,4 +204,26 @@ describe('AuthService.login', () => {
       },
     });
   });
+
+  it('dos logins: cada uno tiene su propia familia, y el sid del JWT es esa familia', async () => {
+    // Regresión: familyId estaba a nivel de módulo y todos los logins del
+    // proceso compartían la misma familia (y el mismo sid).
+    repository.findUserForLogin.mockResolvedValue(buildUser());
+    hasher.verify.mockResolvedValue(true);
+
+    await service.login(input);
+    await service.login(input);
+
+    const familyIds = repository.insertRefreshToken.mock.calls.map(
+      ([, data]) => data.familyId,
+    );
+    const sessionIds = tokens.issueAccessToken.mock.calls.map(
+      ([claims]) => claims.sessionId,
+    );
+
+    expect(familyIds).toHaveLength(2);
+    expect(familyIds[0]).not.toBe(familyIds[1]);
+    // Login por login: el sid del access token es la familia que se guardó.
+    expect(sessionIds).toEqual(familyIds);
+  });
 });
