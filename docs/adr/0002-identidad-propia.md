@@ -15,12 +15,12 @@ Todos los servicios deben estar protegidos: cada petición necesita un usuario a
 Servicio de Identidad propio que **sigue los estándares** de la industria:
 - Contraseñas con **Argon2**.
 - **Access token JWT** de vida corta (~15 min), firmado con **llave asimétrica**; llave pública publicada en `/.well-known/jwks.json`.
-- Claims: `sub` (usuario), `tenant_id`, `role`.
+- Claims: `sub` (usuario), `tenant_id`, `role`, `sid` (sesión), más los estándar `iss`, `aud`, `iat`, `exp` y `jti`.
 - **Refresh token** de vida larga, guardado hasheado, con **rotación** en cada uso y revocable.
 - Cada servicio valida el JWT localmente con la llave pública, sin llamar a Identidad en cada petición.
 - Sin criptografía propia: solo librerías probadas para hash, firma y validación.
 - **Bloqueo temporal por intentos fallidos** (`failed_login_count`, `locked_until`): se adelanta al MVP por su bajo costo.
-- **Excepción controlada a Row-Level Security:** en el login (búsqueda por correo) y en el refresh (búsqueda por hash del token) todavía no se conoce el tenant. Solo en esas transacciones el servicio activa `app.auth_lookup = 'on'`, que permite **leer** `tenants`, `users` y `refresh_tokens` sin tenant. Cualquier escritura sigue exigiendo el tenant.
+- **Excepción controlada a Row-Level Security:** en el login (búsqueda por correo), el refresh y el logout (búsqueda por hash del token) todavía no se conoce el tenant. Solo en esas transacciones el servicio activa `app.auth_lookup = 'on'`, que permite **leer** `tenants`, `users` y `refresh_tokens` sin tenant. Cualquier escritura sigue exigiendo el tenant.
 
 ## Consecuencias
 - Portable a cualquier entorno; consumo de recursos mínimo.

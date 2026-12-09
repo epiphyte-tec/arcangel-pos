@@ -21,9 +21,13 @@ RESP=$(curl -s -X POST "$BASE/v1/auth/login" -H 'Content-Type: application/json'
 AT=$(node -e 'console.log(JSON.parse(process.argv[1]).accessToken ?? "")' "$RESP")
 [ -n "$AT" ] || { echo "FALLO login"; exit 1; }
 
-# Token alterado: se cambia el último carácter de la firma.
-LAST=${AT: -1}; [ "$LAST" = "A" ] && NEW=B || NEW=A
-BAD="${AT%?}$NEW"
+# Token alterado: se cambia el PRIMER carácter de la firma (3.ª parte del JWT).
+# No el último: en base64url, el último carácter de una firma de 256 bytes solo
+# lleva 2 bits reales y 4 de relleno; cambiarlo (p. ej. A→B) puede dejar los
+# mismos bytes y una firma válida. Eso hacía esta prueba intermitente.
+SIG=${AT##*.}
+FIRST=${SIG:0:1}; [ "$FIRST" = "A" ] && NEW=B || NEW=A
+BAD="${AT%.*}.$NEW${SIG:1}"
 
 check "GET /me con token"           "$(status -H "Authorization: Bearer $AT"  "$BASE/v1/me")" 200
 check "GET /me sin token"           "$(status "$BASE/v1/me")" 401
