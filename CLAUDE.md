@@ -27,6 +27,7 @@ packages/                código compartido entre servicios (npm workspaces, ADR
 services/<servicio>/     una app NestJS por servicio, con su .env, db/migrations/ y Dockerfile
 package.json             raíz del monorepo: workspaces y scripts globales; lockfile único
 docker-compose.yml       entorno local completo (los builds usan la raíz como contexto)
+packages/auth/           validación de JWT compartida: verificador, guard, @Public(), @CurrentUser().
 ```
 
 ## Reglas no negociables
@@ -58,7 +59,7 @@ docker-compose.yml       entorno local completo (los builds usan la raíz como c
 **Multi-tenant y seguridad** (ADR-0002)
 - El `tenant_id` sale **siempre del JWT**. Nunca del body, la URL ni un header.
 - Cada transacción empieza con `SELECT set_config('app.tenant_id', $1, true)`. El `true` es obligatorio (solo esa transacción; con un pool de conexiones, `false` filtraría el tenant a otra petición).
-- La única excepción a RLS es `app.auth_lookup` en Identidad, solo para login y refresh, solo lectura.
+- La única excepción a RLS es `app.auth_lookup` en Identidad, solo para login, logout y refresh, solo lectura.
 - El costo y la ganancia solo se devuelven al rol `owner`.
 - Nunca registres contraseñas, tokens ni hashes en logs o eventos.
 - **Todo endpoint exige JWT por defecto** (guard global). Los públicos se marcan explícitamente con `@Public()`; hoy solo: health, JWKS, login, refresh y logout.
@@ -132,7 +133,7 @@ David es gerente de software con 20 años de experiencia y está recuperando pr�
 - [x] Monorepo con npm workspaces; imágenes construidas desde la raíz (ADR-0006)
 
 ### Siguiente
-1. **packages/auth**: extraer de Identidad el verificador, el guard, @Public() y @CurrentUser(). Después, Productos lo usa con JWKS remoto, se elimina DEV_TENANT_ID y el costo se muestra solo a owner.
+1. **packages/auth**: Ya está hecho, y falta que Productos lo use.
 2. **CI con GitHub Actions:** lint, pruebas y build por servicio; `npm audit`.
 3. **Errores RFC 9457 (Problem Details)** con `requestId`, como filtro global compartido.
 4. **Productos, resto del MVP:** marcas y líneas, alta y edición de productos, entradas de mercancía, traspasos, ajustes, importación de Excel.
@@ -145,13 +146,13 @@ David es gerente de software con 20 años de experiencia y está recuperando pr�
 
 ### Deuda técnica conocida
 - `DEV_TENANT_ID` en Productos (se elimina en el paso 1).
-- Código duplicado entre servicios: `database/`, `health/` y pronto el verificador JWT (`packages/`).
 - `auth.service.spec.ts` y `sessions.service.spec.ts` imitan funciones internas de Kysely; migrarlos a `jest.mock` de `withTenant` y `withAuthLookup`, como `password-change.service.spec.ts`.
 - `sessions.service.spec.ts`: faltan los casos de token vencido, usuario inactivo y logout válido.
 - Los errores todavía no usan Problem Details (paso 3).
 - `X-Powered-By: Express` visible: quitarlo en el endurecimiento.
 - Un solo rol de base de datos por servicio: separar el rol de migraciones del de la aplicación (ADR futuro).
 - Evaluar `@nestjs/outbox` e `@nestjs/idempotency` antes de construir el relay propio.
+- Revisar @nestjs/mau (dependencia sin uso aparente)"
 
 ### Limitaciones aceptadas (documentadas en ADR-0002)
 - El 423 de bloqueo revela que el correo existe.
