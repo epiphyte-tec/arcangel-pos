@@ -1,7 +1,7 @@
+import { InvalidAccessTokenError, type AuthenticatedUser } from '@arcangel/auth';
 import { Inject, Injectable } from '@nestjs/common';
 import { DATABASE, type Database } from '../database/database.module';
 import { withTenant } from '../database/tenant-transaction';
-import type { AuthenticatedUser } from './access-token.verifier';
 import {
   LOCK_MINUTES,
   MAX_FAILED_ATTEMPTS,
@@ -9,7 +9,6 @@ import {
 } from './auth.constants';
 import {
   AccountLockedError,
-  InvalidAccessTokenError,
   InvalidCurrentPasswordError,
   SamePasswordError,
 } from './auth.errors';

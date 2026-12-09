@@ -1,6 +1,6 @@
+import type { AuthenticatedUser } from '@arcangel/auth';
 import type { Database } from '../database/database.module';
 import { withTenant } from '../database/tenant-transaction';
-import type { AuthenticatedUser } from './access-token.verifier';
 import {
   AccountLockedError,
   InvalidCurrentPasswordError,

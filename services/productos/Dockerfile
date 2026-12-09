@@ -1,11 +1,10 @@
 # Contexto de build: la RAÍZ del repo (docker-compose.yml: context: .).
 
-# --- build: dependencias completas, compilación ---
+# --- build: dependencias completas y compilación ---
 FROM node:26-alpine AS build
 WORKDIR /repo
-# Primero solo los manifiestos de TODOS los workspaces: npm ci valida el
-# lockfile contra todos, y esta capa se cachea mientras no cambien dependencias.
 COPY package.json package-lock.json ./
+COPY packages/auth/package.json packages/auth/
 COPY services/identidad/package.json services/identidad/
 COPY services/productos/package.json services/productos/
 RUN npm ci --ignore-scripts --workspace productos
@@ -16,6 +15,7 @@ RUN npm run build --workspace productos
 FROM node:26-alpine AS deps
 WORKDIR /repo
 COPY package.json package-lock.json ./
+COPY packages/auth/package.json packages/auth/
 COPY services/identidad/package.json services/identidad/
 COPY services/productos/package.json services/productos/
 RUN npm ci --ignore-scripts --omit=dev --workspace productos

@@ -6,7 +6,8 @@ import { AuthModule } from '../auth/auth.module';
 
 /**
  * Importa AuthModule por PasswordChangeService (lo exporta auth).
- * El JwtAuthGuard es global (APP_GUARD) y DATABASE viene del DatabaseModule global.
+ * El guard de JWT es global (lo registra JwtAuthModule de @arcangel/auth en
+ * AppModule) y DATABASE viene del DatabaseModule global.
  */
 @Module({
   imports: [AuthModule],
