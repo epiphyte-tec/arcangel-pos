@@ -1,3 +1,4 @@
+import { Public } from '@arcangel/auth';
 import {
   Body,
   Controller,
@@ -24,7 +25,6 @@ import {
 import { AuthService, type LoginResult } from './auth.service';
 import { LoginRequestDto } from './dto/login.request';
 import { LoginResponseDto } from './dto/login.response';
-import { Public } from './public.decorator';
 import { RefreshTokenRequestDto } from './dto/refresh-token.request';
 import { SessionsService } from './sessions.service';
 import { UserAgent } from './user-agent.decorator';

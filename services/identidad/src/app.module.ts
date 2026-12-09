@@ -1,10 +1,13 @@
+import { JwtAuthModule } from '@arcangel/auth';
 import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { createLocalJWKSet } from 'jose';
 import { DatabaseModule } from './database/database.module';
 import { HealthModule } from './health/health.module';
 import { KeysModule } from './keys/keys.module';
 import { AuthModule } from './auth/auth.module';
 import { MeModule } from './me/me.module';
+import { SigningKeysService } from './keys/signing-keys.service';
 
 @Module({
   imports: [
@@ -13,7 +16,22 @@ import { MeModule } from './me/me.module';
     HealthModule,
     KeysModule,
     AuthModule,
-    MeModule, 
+    MeModule,
+    // Protege TODOS los endpoints (guard global); los públicos usan @Public().
+    // Identidad verifica con un JWKS local, armado con las mismas llaves que
+    // publica en /.well-known/jwks.json; los demás servicios usarán
+    // createRemoteJWKSet sobre esa URL.
+    JwtAuthModule.forRootAsync({
+      imports: [KeysModule],
+      inject: [SigningKeysService, ConfigService],
+      useFactory: (keys: SigningKeysService, config: ConfigService) => ({
+        issuer: config.get<string>('JWT_ISSUER', 'arcangel-identidad'),
+        audience: config.get<string>('JWT_AUDIENCE', 'arcangel-api'),
+        // Perezoso: getJwks() regresa undefined hasta que SigningKeysService
+        // ejecute su onModuleInit, que corre después de esta factory.
+        getKeySet: () => createLocalJWKSet(keys.getJwks()),
+      }),
+    }),
   ],
 })
 export class AppModule {}

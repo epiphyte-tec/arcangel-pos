@@ -22,14 +22,6 @@ export class InvalidRefreshTokenError extends Error {
   }
 }
 
-/** Access token ausente, malformado, con firma inválida, vencido o con claims incorrectos. */
-export class InvalidAccessTokenError extends Error {
-  constructor() {
-    super('Token de acceso inválido.');
-    this.name = 'InvalidAccessTokenError';
-  }
-}
-
 /** La contraseña actual no coincide (cambio de contraseña). */
 export class InvalidCurrentPasswordError extends Error {
   constructor() {

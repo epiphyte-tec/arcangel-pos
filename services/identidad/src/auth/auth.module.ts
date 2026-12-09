@@ -6,18 +6,20 @@ import { PasswordModule } from './password.module';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { SessionsService } from './sessions.service';
-import { APP_GUARD } from '@nestjs/core';
-import { AccessTokenVerifier } from './access-token.verifier';
-import { JwtAuthGuard } from './jwt-auth.guard';
 import { PasswordChangeService } from './password-change.service';
 
 @Module({
   imports: [KeysModule, PasswordModule],
   controllers: [AuthController],
-  providers: [AuthService, TokenService, AuthRepository, SessionsService, 
-    AccessTokenVerifier, { provide: APP_GUARD, useClass: JwtAuthGuard },
+  // El verificador de access tokens y el guard global los registra
+  // JwtAuthModule (@arcangel/auth), importado en AppModule.
+  providers: [
+    AuthService,
+    TokenService,
+    AuthRepository,
+    SessionsService,
     PasswordChangeService,
   ],
-  exports: [AccessTokenVerifier, PasswordChangeService],
+  exports: [PasswordChangeService],
 })
 export class AuthModule {}

@@ -1,4 +1,9 @@
 import {
+  CurrentUser,
+  InvalidAccessTokenError,
+  type AuthenticatedUser,
+} from '@arcangel/auth';
+import {
   BadRequestException,
   Body,
   Controller,
@@ -19,14 +24,11 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
-import type { AuthenticatedUser } from '../auth/access-token.verifier';
 import {
   AccountLockedError,
-  InvalidAccessTokenError,
   InvalidCurrentPasswordError,
   SamePasswordError,
 } from '../auth/auth.errors';
-import { CurrentUser } from '../auth/current-user.decorator';
 import { PasswordChangeService } from '../auth/password-change.service';
 import { UserAgent } from '../auth/user-agent.decorator';
 import { ChangePasswordRequestDto } from './dto/change-password.request';

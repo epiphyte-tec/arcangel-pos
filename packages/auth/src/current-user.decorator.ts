@@ -1,6 +1,6 @@
 import { createParamDecorator, type ExecutionContext } from '@nestjs/common';
 import type { Request } from 'express';
-import type { AuthenticatedUser } from './access-token.verifier';
+import type { AuthenticatedUser } from './authenticated-user';
 
 export type AuthenticatedRequest = Request & { user?: AuthenticatedUser };
 

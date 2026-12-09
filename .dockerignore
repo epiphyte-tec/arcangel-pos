@@ -7,3 +7,4 @@ secrets/
 .git/
 docs/
 .claude/
+**/*.tsbuildinfo

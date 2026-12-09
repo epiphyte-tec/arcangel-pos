@@ -1,3 +1,4 @@
+import { Public } from '@arcangel/auth';
 import {
   Controller,
   Get,
@@ -8,7 +9,6 @@ import {
 import { ApiTags } from '@nestjs/swagger';
 import { sql } from 'kysely';
 import { DATABASE, type Database } from '../database/database.module';
-import { Public } from '../auth/public.decorator';
 
 @ApiTags('health')
 @Public()

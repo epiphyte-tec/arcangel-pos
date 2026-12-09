@@ -1,6 +1,5 @@
+import { InvalidAccessTokenError, type AuthenticatedUser } from '@arcangel/auth';
 import { Inject, Injectable } from '@nestjs/common';
-import type { AuthenticatedUser } from '../auth/access-token.verifier';
-import { InvalidAccessTokenError } from '../auth/auth.errors';
 import { DATABASE, type Database } from '../database/database.module';
 import { withTenant } from '../database/tenant-transaction';
 import { MeRepository, type MeRow } from './me.repository';
