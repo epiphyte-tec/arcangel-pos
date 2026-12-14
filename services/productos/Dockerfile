@@ -3,13 +3,21 @@
 # --- build: dependencias completas y compilación ---
 FROM node:26-alpine AS build
 WORKDIR /repo
+# 1) Manifiestos de TODOS los workspaces, antes de instalar: npm crea los enlaces
+#    (node_modules/@arcangel/auth -> packages/auth) y esta capa se cachea
+#    mientras no cambien dependencias.
 COPY package.json package-lock.json ./
 COPY packages/auth/package.json packages/auth/
 COPY services/identidad/package.json services/identidad/
 COPY services/productos/package.json services/productos/
-RUN npm ci --ignore-scripts --workspace productos
+# 2) Dependencias del servicio y del paquete (con devDependencies, para compilar).
+RUN npm ci --ignore-scripts --workspace @arcangel/auth --workspace productos
+# 3) Código: primero el paquete, porque Productos lo importa desde su dist/.
+COPY packages/auth packages/auth
 COPY services/productos services/productos
-RUN npm run build --workspace productos
+RUN npm run build --workspace @arcangel/auth \
+ && test -f packages/auth/dist/index.d.ts \
+ && npm run build --workspace productos
 
 # --- deps: solo dependencias de producción ---
 FROM node:26-alpine AS deps
@@ -25,6 +33,9 @@ FROM node:26-alpine
 ENV NODE_ENV=production
 WORKDIR /repo
 COPY --from=deps --chown=node:node /repo ./
+# El enlace node_modules/@arcangel/auth apunta a packages/auth, donde deps solo
+# dejó el package.json: falta el código compilado del paquete.
+COPY --from=build --chown=node:node /repo/packages/auth/dist ./packages/auth/dist
 COPY --from=build --chown=node:node /repo/services/productos/dist ./services/productos/dist
 WORKDIR /repo/services/productos
 USER node
