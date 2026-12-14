@@ -1,7 +1,7 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 // Clases solo para documentar la respuesta en Swagger.
-// `cost` no se incluye: por ahora no se expone (solo será visible para el rol owner).
+// `cost` es opcional: solo se incluye para el rol owner.
 
 export class ProductStockDto {
   @ApiProperty({ format: 'uuid' })
@@ -39,6 +39,17 @@ export class ProductListItemDto {
   // Dinero como texto decimal, nunca number (ADR-0004).
   @ApiProperty({ type: String, example: '800.00' })
   listPrice: string;
+
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    example: '520.00',
+    description:
+      'Costo unitario como texto decimal ("800.00"), o null si el producto no tiene ' +
+      'costo registrado. Solo se incluye para el rol owner; para los demás roles ' +
+      'la propiedad no aparece.',
+  })
+  cost?: string | null;
 
   @ApiProperty()
   isActive: boolean;

@@ -1,9 +1,11 @@
+import { Public } from '@arcangel/auth';
 import { Controller, Get, Inject, ServiceUnavailableException, VERSION_NEUTRAL } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { sql } from 'kysely';
 import { DATABASE, type Database } from '../database/database.module';
 
 @ApiTags('health')
+@Public()
 @Controller({ path: 'health', version: VERSION_NEUTRAL })
 export class HealthController {
   constructor(@Inject(DATABASE) private readonly db: Database) {}
