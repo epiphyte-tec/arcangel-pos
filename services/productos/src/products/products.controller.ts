@@ -1,6 +1,11 @@
+import { CurrentUser, type AuthenticatedUser } from '@arcangel/auth';
 import { Controller, Get, Query } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { ApiBearerAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiOkResponse,
+  ApiTags,
+  ApiUnauthorizedResponse,
+} from '@nestjs/swagger';
 import { ListProductsQuery } from './dto/list-products.query';
 import { ProductListItemDto, ProductListResponseDto } from './dto/product-list.response';
 import { ProductsService } from './products.service';
@@ -9,24 +14,30 @@ import { ProductsService } from './products.service';
 @ApiBearerAuth()
 @Controller({ path: 'products', version: '1' })
 export class ProductsController {
-  constructor(
-    private readonly productsService: ProductsService,
-    private readonly configService: ConfigService,
-  ) {}
+  constructor(private readonly productsService: ProductsService) {}
 
   @Get()
   @ApiOkResponse({ type: ProductListResponseDto })
-  async list(@Query() query: ListProductsQuery): Promise<ProductListResponseDto> {
-    // TODO(identidad): reemplazar por el tenant del JWT.
-    const tenantId = this.configService.getOrThrow<string>('DEV_TENANT_ID');
+  @ApiUnauthorizedResponse({ description: 'Token de acceso ausente o inválido.' })
+  async list(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: ListProductsQuery,
+  ): Promise<ProductListResponseDto> {
+    // El tenant sale SIEMPRE del JWT (ADR-0002), nunca de la query ni del body.
+    const page = await this.productsService.listProducts(user.tenantId, query);
 
-    const page = await this.productsService.listProducts(tenantId, query);
+    // El costo (y con él la ganancia) solo se muestra al owner.
+    // `=== 'owner'` y no `!== 'seller'`: se permite por lista blanca. Si mañana
+    // se agrega un rol (p. ej. 'cashier'), con `!== 'seller'` vería costos sin
+    // que nadie lo decidiera; con `=== 'owner'`, un rol nuevo no ve nada
+    // hasta que alguien lo agregue aquí a propósito. Falla cerrado.
+    const includeCost = user.role === 'owner';
 
     return {
       ...page,
       // Lista explícita de campos (allow-list): una columna nueva en la consulta
       // no aparece en la API hasta que alguien la agregue aquí a propósito.
-      // Fuera quedan cost (solo owner), imageKey y version.
+      // Fuera quedan imageKey y version.
       items: page.items.map(
         (p): ProductListItemDto => ({
           id: p.id,
@@ -37,6 +48,9 @@ export class ProductsController {
           productLineId: p.productLineId,
           productLineName: p.productLineName,
           listPrice: p.listPrice,
+          // Para quien no es owner la llave no existe en el JSON: ni siquiera
+          // aparece como null, que revelaría que el campo está ahí y se oculta.
+          ...(includeCost ? { cost: p.cost } : {}),
           isActive: p.isActive,
           stock: p.stock,
         }),
