@@ -24,10 +24,10 @@ docs/                    brief, modelo de dominio, ADRs, contratos de API, diagr
 infra/postgres/init/     creación de las 4 bases y sus usuarios (solo en el primer arranque)
 infra/gateway/           configuración de Nginx (API Gateway)
 packages/                código compartido entre servicios (npm workspaces, ADR-0006)
-services/<servicio>/     una app NestJS por servicio, con su .env, db/migrations/ y Dockerfile
+packages/auth/           validación de JWT compartida: verificador, guard global, @Public(), @CurrentUser()
+services/<servicio>/     una app NestJS por servicio, con su .env, db/migrations/, scripts/ y Dockerfile
 package.json             raíz del monorepo: workspaces y scripts globales; lockfile único
 docker-compose.yml       entorno local completo (los builds usan la raíz como contexto)
-packages/auth/           validación de JWT compartida: verificador, guard, @Public(), @CurrentUser().
 ```
 
 ## Reglas no negociables
@@ -59,10 +59,10 @@ packages/auth/           validación de JWT compartida: verificador, guard, @Pub
 **Multi-tenant y seguridad** (ADR-0002)
 - El `tenant_id` sale **siempre del JWT**. Nunca del body, la URL ni un header.
 - Cada transacción empieza con `SELECT set_config('app.tenant_id', $1, true)`. El `true` es obligatorio (solo esa transacción; con un pool de conexiones, `false` filtraría el tenant a otra petición).
-- La única excepción a RLS es `app.auth_lookup` en Identidad, solo para login, logout y refresh, solo lectura.
-- El costo y la ganancia solo se devuelven al rol `owner`.
+- La única excepción a RLS es `app.auth_lookup` en Identidad, solo para login, refresh y logout, solo lectura.
+- El costo y la ganancia solo se devuelven al rol `owner`. La condición siempre es `role === 'owner'`, nunca `role !== 'seller'` (un rol nuevo no debe ver el costo por omisión).
 - Nunca registres contraseñas, tokens ni hashes en logs o eventos.
-- **Todo endpoint exige JWT por defecto** (guard global). Los públicos se marcan explícitamente con `@Public()`; hoy solo: health, JWKS, login, refresh y logout.
+- **Todo endpoint exige JWT por defecto** (guard global de `@arcangel/auth`). Los públicos se marcan explícitamente con `@Public()`; hoy solo: health, JWKS, login, refresh y logout.
 - El verificador JWT fija `algorithms: ['RS256']`, y valida `iss`, `aud`, `exp` y la forma de los claims. Nunca aceptes el `alg` que trae el token.
 - Errores de autenticación: siempre el mismo mensaje, sin importar la causa (no revelar si el correo existe ni por qué falló un token).
 
@@ -90,6 +90,7 @@ packages/auth/           validación de JWT compartida: verificador, guard, @Pub
 npm install                                 # desde la RAÍZ: instala todos los workspaces
 npm install <paquete> -w <servicio>         # agregar una dependencia a un servicio (ej. -w productos)
 npm run build | npm test | npm run lint     # desde la raíz: todos los workspaces, en orden
+npm run build -w @arcangel/auth             # recompilar el paquete (los servicios usan su dist/)
 
 docker compose up -d                        # levantar el entorno local
 docker compose ps                           # estado (todo debe estar healthy)
@@ -99,7 +100,7 @@ docker compose logs <servicio> --tail 60    # primer paso si un contenedor queda
 cd services/<servicio> && dbmate up         # aplicar migraciones (lee el .env del servicio)
 dbmate status | dbmate rollback             # ver estado / deshacer la última
 
-services/identidad/scripts/smoke-*.sh       # pruebas de humo de Identidad (solo imprimen códigos HTTP)
+services/*/scripts/smoke-*.sh               # pruebas de humo (solo imprimen códigos HTTP, nunca tokens)
 ```
 
 ## Cómo colaborar con David
@@ -114,28 +115,32 @@ David es gerente de software con 20 años de experiencia y está recuperando pr�
 - **Sé directo:** si algo que pide contradice una decisión documentada o es mala práctica, dilo y explica la alternativa.
 - Si una decisión cambia, el cambio incluye actualizar el documento correspondiente en `docs/`.
 
-
 ## Estado actual
 
 ### Hecho
-- [x] Brief, modelo de dominio, ADRs 0001–0005, contratos de API v0.1, wireframes
+- [x] Brief, modelo de dominio, ADRs 0001–0006, contratos de API v0.1, wireframes
 - [x] PostgreSQL en Docker: 4 bases aisladas, migraciones con dbmate y RLS en todas
-- [x] Gateway Nginx: enrutamiento, `X-Request-Id`, límites de peticiones (`api` y `login`) con 429
-- [x] **Productos:** esqueleto NestJS, Kysely con RLS por transacción, `/health` y `/health/ready`, `GET /v1/products` con paginación y búsqueda
-- [x] **Identidad (completo para el MVP):**
+- [x] Gateway Nginx: enrutamiento, `X-Request-Id`, límites de peticiones (`api` y `login`) con 429, re-resolución DNS de los upstream
+- [x] Monorepo con npm workspaces; imágenes construidas desde la raíz (ADR-0006)
+- [x] **`@arcangel/auth`:** verificador JWT (RS256, `iss`, `aud`, `exp`, forma de claims), guard global, `@Public()`, `@CurrentUser()`; fuente de llaves configurable (JWKS local o remoto); 15 pruebas
+- [x] **Identidad, autenticación:**
   - Llave RS256 como Docker secret, JWKS público en `/.well-known/jwks.json`
   - CLI `create-owner` para dar de alta la tienda inicial
   - `POST /v1/auth/login`: Argon2id, tiempo igualado, bloqueo tras 5 intentos, bitácora `auth_events`
   - `POST /v1/auth/refresh`: rotación con detección de reúso (revoca la familia)
   - `POST /v1/auth/logout` idempotente
-  - Guard JWT global con `@Public()`, `GET /v1/me`, `POST /v1/me/password` (revoca las demás sesiones)
-  - Pruebas de humo en `services/identidad/scripts/`
-- [x] Monorepo con npm workspaces; imágenes construidas desde la raíz (ADR-0006)
+  - `GET /v1/me`, `POST /v1/me/password` (revoca las demás sesiones, conserva la actual por `sid`)
+- [x] **Productos:**
+  - Kysely con RLS por transacción, `/health` y `/health/ready`
+  - `GET /v1/products` con paginación y búsqueda
+  - Valida JWT vía JWKS remoto de Identidad (caché de 5 min; sigue funcionando si Identidad cae con las llaves en caché; falla cerrado sin ellas)
+  - Tenant desde el token; costo visible solo para `owner`
+- [x] Pruebas de humo en `services/*/scripts/`
 
 ### Siguiente
-1. **packages/auth**: Ya está hecho, y falta que Productos lo use.
-2. **CI con GitHub Actions:** lint, pruebas y build por servicio; `npm audit`.
-3. **Errores RFC 9457 (Problem Details)** con `requestId`, como filtro global compartido.
+1. **CI con GitHub Actions:** lint, pruebas y build de todos los workspaces; build de las imágenes; `npm audit`.
+2. **Errores RFC 9457 (Problem Details)** con `requestId`, como filtro global compartido (`packages/`).
+3. **Identidad, administración (solo `owner`):** `GET/PATCH /v1/tenant`, alta y edición de usuarios, revocar sesiones de un usuario. Necesario para dar de alta vendedores; incluye autorización por rol.
 4. **Productos, resto del MVP:** marcas y líneas, alta y edición de productos, entradas de mercancía, traspasos, ajustes, importación de Excel.
 5. **Ventas:** esqueleto, venta idempotente con pagos, outbox.
 6. **Mensajería:** RabbitMQ, relay del outbox y consumidores idempotentes (Productos descuenta existencias, Reportes proyecta).
@@ -145,17 +150,20 @@ David es gerente de software con 20 años de experiencia y está recuperando pr�
 10. **Fronts:** web de administración y app móvil POS.
 
 ### Deuda técnica conocida
-- `DEV_TENANT_ID` en Productos (se elimina en el paso 1).
+- `database/` y `health/` duplicados entre servicios: extraer a `packages/` (ADR-0006).
+- Dockerfiles casi idénticos por servicio: unificar en uno con `ARG SERVICE` cuando haya más servicios.
+- Smoke de Productos con rol `seller` cuando exista el alta de usuarios (hoy lo cubre solo la prueba unitaria del controller).
 - `auth.service.spec.ts` y `sessions.service.spec.ts` imitan funciones internas de Kysely; migrarlos a `jest.mock` de `withTenant` y `withAuthLookup`, como `password-change.service.spec.ts`.
 - `sessions.service.spec.ts`: faltan los casos de token vencido, usuario inactivo y logout válido.
-- Los errores todavía no usan Problem Details (paso 3).
+- `@arcangel/auth` no tiene script de lint.
+- Los errores todavía no usan Problem Details (siguiente, paso 2).
 - `X-Powered-By: Express` visible: quitarlo en el endurecimiento.
 - Un solo rol de base de datos por servicio: separar el rol de migraciones del de la aplicación (ADR futuro).
 - Evaluar `@nestjs/outbox` e `@nestjs/idempotency` antes de construir el relay propio.
-- Revisar @nestjs/mau (dependencia sin uso aparente)"
+- Revisar `@nestjs/mau` (dependencia sin uso aparente).
 
 ### Limitaciones aceptadas (documentadas en ADR-0002)
 - El 423 de bloqueo revela que el correo existe.
 - Un access token sigue válido hasta 15 min después del logout o del cambio de contraseña.
 - Dos refresh simultáneos con el mismo token se interpretan como reúso: el cliente debe serializarlos.
-
+- Si Identidad está caído y un servicio no tiene las llaves en caché, ese servicio responde 401 a todo (falla cerrado).
