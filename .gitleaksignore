@@ -1,0 +1,4 @@
+# Falso positivo: badge de CircleCI de la plantilla del README que genera el CLI
+# de Nest. El "token" de esa URL es un valor de ejemplo de la plantilla, no una
+# credencial. Revisado el 2026-12-15.
+c7d8453c24775f522dfea73261a7ea4287c4094d:services/identidad/README.md:generic-api-key:5
