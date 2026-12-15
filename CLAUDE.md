@@ -83,6 +83,7 @@ docker-compose.yml       entorno local completo (los builds usan la raíz como c
 - Ramas: `feat/…`, `fix/…`, `docs/…`, `chore/…`, una por cambio.
 - Commits con Conventional Commits: `feat(productos): crear endpoint de traspasos`.
 - Nada de secretos en Git: cada servicio tiene `.env.example` versionado y `.env` ignorado.
+- README principal en inglés (`README.md`) con versión en español (`README.es.md`); el resto de la documentación, en español.
 
 ## Comandos
 
@@ -136,18 +137,18 @@ David es gerente de software con 20 años de experiencia y está recuperando pr�
   - Valida JWT vía JWKS remoto de Identidad (caché de 5 min; sigue funcionando si Identidad cae con las llaves en caché; falla cerrado sin ellas)
   - Tenant desde el token; costo visible solo para `owner`
 - [x] Pruebas de humo en `services/*/scripts/`
+- [x] CI con GitHub Actions: build, pruebas, lint, audit, imágenes y gitleaks; main protegida
 
 ### Siguiente
-1. **CI con GitHub Actions:** lint, pruebas y build de todos los workspaces; build de las imágenes; `npm audit`.
-2. **Errores RFC 9457 (Problem Details)** con `requestId`, como filtro global compartido (`packages/`).
-3. **Identidad, administración (solo `owner`):** `GET/PATCH /v1/tenant`, alta y edición de usuarios, revocar sesiones de un usuario. Necesario para dar de alta vendedores; incluye autorización por rol.
-4. **Productos, resto del MVP:** marcas y líneas, alta y edición de productos, entradas de mercancía, traspasos, ajustes, importación de Excel.
-5. **Ventas:** esqueleto, venta idempotente con pagos, outbox.
-6. **Mensajería:** RabbitMQ, relay del outbox y consumidores idempotentes (Productos descuenta existencias, Reportes proyecta).
-7. **Reportes:** esqueleto y read model ("Mi día", ventas por día, ganancia).
-8. **Despliegue de la demo:** VPS con el mismo `docker compose`, HTTPS (ADR nuevo).
-9. **AWS con IaC.**
-10. **Fronts:** web de administración y app móvil POS.
+1. **Errores RFC 9457 (Problem Details)** con `requestId`, como filtro global compartido (`packages/`).
+2. **Identidad, administración (solo `owner`):** `GET/PATCH /v1/tenant`, alta y edición de usuarios, revocar sesiones de un usuario. Necesario para dar de alta vendedores; incluye autorización por rol.
+3. **Productos, resto del MVP:** marcas y líneas, alta y edición de productos, entradas de mercancía, traspasos, ajustes, importación de Excel.
+4. **Ventas:** esqueleto, venta idempotente con pagos, outbox.
+5. **Mensajería:** RabbitMQ, relay del outbox y consumidores idempotentes (Productos descuenta existencias, Reportes proyecta).
+6. **Reportes:** esqueleto y read model ("Mi día", ventas por día, ganancia).
+7. **Despliegue de la demo:** VPS con el mismo `docker compose`, HTTPS (ADR nuevo).
+8. **AWS con IaC.**
+9. **Fronts:** web de administración y app móvil POS.
 
 ### Deuda técnica conocida
 - `database/` y `health/` duplicados entre servicios: extraer a `packages/` (ADR-0006).
