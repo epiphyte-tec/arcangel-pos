@@ -24,7 +24,9 @@ services:
   productos:
     build:
       context: .
-      dockerfile: services/productos/Dockerfile
+      dockerfile: Dockerfile
+      args:
+        SERVICE: productos
     container_name: arcangel-productos
     environment:
       PORT: 3000
@@ -39,7 +41,9 @@ services:
   identidad:
     build:
       context: .
-      dockerfile: services/identidad/Dockerfile
+      dockerfile: Dockerfile
+      args:
+        SERVICE: identidad
     container_name: arcangel-identidad
     environment:
       PORT: 3000

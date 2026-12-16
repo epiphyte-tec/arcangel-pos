@@ -43,7 +43,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - name: Build
-        run: docker build -f services/${{ matrix.service }}/Dockerfile -t ${{ matrix.service }}:ci .
+        run: docker build --build-arg SERVICE=${{ matrix.service }} -t ${{ matrix.service }}:ci .
 
   secrets:
     name: Escaneo de secretos

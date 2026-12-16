@@ -1,43 +1,49 @@
-# Contexto de build: la RAÍZ del repo (docker-compose.yml: context: .).
+# Dockerfile único para todos los servicios. El servicio se elige con un argumento:
+#   docker build --build-arg SERVICE=productos .
+# Contexto de build: la RAÍZ del repo (ADR-0006).
+ARG NODE_IMAGE=node:26-alpine
 
 # --- build: dependencias completas y compilación ---
-FROM node:26-alpine AS build
+FROM ${NODE_IMAGE} AS build
+ARG SERVICE
 WORKDIR /repo
-# 1) Manifiestos de TODOS los workspaces, antes de instalar: npm crea los enlaces
-#    (node_modules/@arcangel/auth -> packages/auth) y esta capa se cachea
-#    mientras no cambien dependencias.
+# Falla de inmediato si no se indicó el servicio, en lugar de un error confuso más adelante.
+RUN test -n "$SERVICE" || (echo "Falta --build-arg SERVICE=<servicio>" && exit 1)
+# 1) Manifiestos de TODOS los workspaces, antes de instalar (enlaces de workspaces y caché).
 COPY package.json package-lock.json ./
 COPY packages/auth/package.json packages/auth/
 COPY services/identidad/package.json services/identidad/
 COPY services/productos/package.json services/productos/
 # 2) Dependencias del servicio y del paquete (con devDependencies, para compilar).
-RUN npm ci --ignore-scripts --workspace @arcangel/auth --workspace identidad
-# 3) Código: primero el paquete, porque Identidad lo importa desde su dist/.
+RUN npm ci --ignore-scripts --workspace @arcangel/auth --workspace "$SERVICE"
+# 3) Código: primero el paquete, porque el servicio lo importa desde su dist/.
 COPY packages/auth packages/auth
-COPY services/identidad services/identidad
+COPY services/${SERVICE} services/${SERVICE}
 RUN npm run build --workspace @arcangel/auth \
  && test -f packages/auth/dist/index.d.ts \
- && npm run build --workspace identidad
+ && npm run build --workspace "$SERVICE"
 
 # --- deps: solo dependencias de producción ---
-FROM node:26-alpine AS deps
+FROM ${NODE_IMAGE} AS deps
+ARG SERVICE
 WORKDIR /repo
 COPY package.json package-lock.json ./
 COPY packages/auth/package.json packages/auth/
 COPY services/identidad/package.json services/identidad/
 COPY services/productos/package.json services/productos/
-RUN npm ci --ignore-scripts --omit=dev --workspace identidad
+RUN npm ci --ignore-scripts --omit=dev --workspace "$SERVICE"
 
 # --- imagen final ---
-FROM node:26-alpine
+FROM ${NODE_IMAGE}
+ARG SERVICE
 ENV NODE_ENV=production
 WORKDIR /repo
 COPY --from=deps --chown=node:node /repo ./
 # El enlace node_modules/@arcangel/auth apunta a packages/auth, donde deps solo
 # dejó el package.json: falta el código compilado del paquete.
 COPY --from=build --chown=node:node /repo/packages/auth/dist ./packages/auth/dist
-COPY --from=build --chown=node:node /repo/services/identidad/dist ./services/identidad/dist
-WORKDIR /repo/services/identidad
+COPY --from=build --chown=node:node /repo/services/${SERVICE}/dist ./services/${SERVICE}/dist
+WORKDIR /repo/services/${SERVICE}
 USER node
 EXPOSE 3000
 
