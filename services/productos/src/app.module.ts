@@ -1,10 +1,14 @@
 import { JwtAuthModule } from '@arcangel/auth';
 import { DatabaseModule } from '@arcangel/database';
 import { HealthModule } from '@arcangel/health';
+import { ProblemDetailsModule } from '@arcangel/problem-details';
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { createRemoteJWKSet } from 'jose';
 import { ProductsModule } from './products/products.module';
+
+const DEFAULT_PROBLEM_TYPE_BASE_URL =
+  'https://github.com/epiphyte-tec/arcangel-pos/blob/main/docs/api/errores.md#';
 
 @Module({
   imports: [
@@ -17,6 +21,19 @@ import { ProductsModule } from './products/products.module';
       }),
     }),
     HealthModule,
+    // Filtro global: toda respuesta de error sale en formato RFC 9457.
+    ProblemDetailsModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => ({
+        // Base de los `type` de ProblemException: '<base>account-locked'.
+        // Por defecto apunta al catálogo de errores del repositorio; el `#`
+        // final convierte cada type en un ancla de ese documento.
+        typeBaseUrl: config.get<string>(
+          'PROBLEM_TYPE_BASE_URL',
+          DEFAULT_PROBLEM_TYPE_BASE_URL,
+        ),
+      }),
+    }),
     ProductsModule,
     // Protege TODOS los endpoints (guard global); los públicos usan @Public().
     // Productos no tiene llaves propias: descarga las públicas de Identidad.

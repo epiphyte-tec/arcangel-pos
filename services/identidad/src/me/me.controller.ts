@@ -3,32 +3,30 @@ import {
   InvalidAccessTokenError,
   type AuthenticatedUser,
 } from '@arcangel/auth';
+import { ApiProblemResponse } from '@arcangel/problem-details';
 import {
   BadRequestException,
   Body,
   Controller,
   Get,
   HttpCode,
-  HttpException,
   HttpStatus,
   Ip,
   Post,
   UnauthorizedException,
 } from '@nestjs/common';
 import {
-  ApiBadRequestResponse,
   ApiBearerAuth,
   ApiNoContentResponse,
   ApiOkResponse,
-  ApiResponse,
   ApiTags,
-  ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import {
   AccountLockedError,
   InvalidCurrentPasswordError,
   SamePasswordError,
 } from '../auth/auth.errors';
+import { accountLockedProblem } from '../auth/account-locked.problem';
 import { PasswordChangeService } from '../auth/password-change.service';
 import { UserAgent } from '../auth/user-agent.decorator';
 import { ChangePasswordRequestDto } from './dto/change-password.request';
@@ -47,9 +45,10 @@ export class MeController {
 
   @Get()
   @ApiOkResponse({ type: MeResponseDto })
-  @ApiUnauthorizedResponse({
-    description: 'Token ausente o inválido, o usuario deshabilitado.',
-  })
+  @ApiProblemResponse(
+    HttpStatus.UNAUTHORIZED,
+    'Token ausente o inválido, o usuario deshabilitado.',
+  )
   async getMe(@CurrentUser() user: AuthenticatedUser): Promise<MeResponseDto> {
     try {
       const me = await this.meService.getMe(user);
@@ -82,17 +81,18 @@ export class MeController {
   @Post('password')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Contraseña cambiada.' })
-  @ApiBadRequestResponse({
-    description:
-      'Cuerpo inválido, contraseña actual incorrecta o contraseña nueva igual a la actual.',
-  })
-  @ApiUnauthorizedResponse({
-    description: 'Token ausente o inválido, o usuario deshabilitado.',
-  })
-  @ApiResponse({
-    status: HttpStatus.LOCKED,
-    description: 'Cuenta bloqueada temporalmente; incluye lockedUntil (ISO 8601).',
-  })
+  @ApiProblemResponse(
+    HttpStatus.BAD_REQUEST,
+    'Cuerpo inválido, contraseña actual incorrecta o contraseña nueva igual a la actual.',
+  )
+  @ApiProblemResponse(
+    HttpStatus.UNAUTHORIZED,
+    'Token ausente o inválido, o usuario deshabilitado.',
+  )
+  @ApiProblemResponse(
+    HttpStatus.LOCKED,
+    'Cuenta bloqueada temporalmente; incluye lockedUntil (ISO 8601).',
+  )
   async changePassword(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: ChangePasswordRequestDto,
@@ -117,14 +117,7 @@ export class MeController {
         throw new BadRequestException(error.message);
       }
       if (error instanceof AccountLockedError) {
-        throw new HttpException(
-          {
-            statusCode: HttpStatus.LOCKED,
-            message: 'Cuenta bloqueada temporalmente por intentos fallidos.',
-            lockedUntil: error.lockedUntil.toISOString(),
-          },
-          HttpStatus.LOCKED,
-        );
+        throw accountLockedProblem(error);
       }
       if (error instanceof InvalidAccessTokenError) {
         throw new UnauthorizedException('Token de acceso inválido o ausente.');
