@@ -65,7 +65,7 @@ Los recursos editables (productos) llevan `version`. El `PATCH` la envía; si al
 
 ```json
 {
-  "type": "https://arcangel-pos/errors/payments-mismatch",
+  "type": "Los errores genéricos usan about:blank. Los del dominio apuntan a su sección en docs/api/errores.md",
   "title": "Los pagos no suman el total de la venta",
   "status": 422,
   "detail": "Pagos: 1000.00, total: 1090.00",
