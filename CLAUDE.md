@@ -29,6 +29,8 @@ services/<servicio>/     una app NestJS por servicio, con su .env, db/migrations
 Dockerfile               imagen de cualquier servicio (--build-arg SERVICE=<servicio>)
 package.json             raíz del monorepo: workspaces y scripts globales; lockfile único
 docker-compose.yml       entorno local completo (los builds usan la raíz como contexto)
+packages/database/       conexión Kysely (DatabaseModule) y withTenant  
+packages/health/         /health (liveness) y /health/ready (readiness)
 ```
 
 ## Reglas no negociables
@@ -47,6 +49,7 @@ docker-compose.yml       entorno local completo (los builds usan la raíz como c
 - Tablas de historia (movimientos, ventas, pagos, devoluciones, bitácora) son de solo INSERT.
 
 **Patrones de servicios** (`docs/03-arquitectura-de-servicios.md`)
+- Las abre el service con withTenant (de @arcangel/database) o withAuthLookup (solo en Identidad)
 - Los repositories no abren transacciones ni deciden reglas: reciben `trx`. Las abre el service con `withTenant` (o `withAuthLookup`, solo en Identidad).
 - Además de RLS, las consultas filtran explícitamente por `tenant_id` (defensa en profundidad).
 - **Nada lento dentro de una transacción**: Argon2, llamadas HTTP o firmas van fuera, para no retener conexiones del pool.
@@ -139,6 +142,7 @@ David es gerente de software con 20 años de experiencia y está recuperando pr�
   - Tenant desde el token; costo visible solo para `owner`
 - [x] Pruebas de humo en `services/*/scripts/`
 - [x] CI con GitHub Actions: build, pruebas, lint, audit, imágenes y gitleaks; main protegida
+- [x] @arcangel/database y @arcangel/health: conexión, transacciones por tenant y health checks compartidos
 
 ### Siguiente
 1. **Errores RFC 9457 (Problem Details)** con `requestId`, como filtro global compartido (`packages/`).
@@ -152,16 +156,17 @@ David es gerente de software con 20 años de experiencia y está recuperando pr�
 9. **Fronts:** web de administración y app móvil POS.
 
 ### Deuda técnica conocida
-- `database/` y `health/` duplicados entre servicios: extraer a `packages/` (ADR-0006).
 - Smoke de Productos con rol `seller` cuando exista el alta de usuarios (hoy lo cubre solo la prueba unitaria del controller).
 - `auth.service.spec.ts` y `sessions.service.spec.ts` imitan funciones internas de Kysely; migrarlos a `jest.mock` de `withTenant` y `withAuthLookup`, como `password-change.service.spec.ts`.
 - `sessions.service.spec.ts`: faltan los casos de token vencido, usuario inactivo y logout válido.
-- `@arcangel/auth` no tiene script de lint.
+- Los paquetes de packages/ no tienen script de lint.
 - Los errores todavía no usan Problem Details (siguiente, paso 2).
 - `X-Powered-By: Express` visible: quitarlo en el endurecimiento.
 - Un solo rol de base de datos por servicio: separar el rol de migraciones del de la aplicación (ADR futuro).
 - Evaluar `@nestjs/outbox` e `@nestjs/idempotency` antes de construir el relay propio.
 - Revisar `@nestjs/mau` (dependencia sin uso aparente).
+- Prueba de integración de RLS contra un Postgres real (service container en CI)
+- create-owner: soportar --help; ejemplo completo en el README
 
 ### Limitaciones aceptadas (documentadas en ADR-0002)
 - El 423 de bloqueo revela que el correo existe.
