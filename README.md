@@ -90,8 +90,10 @@ docker compose up -d postgres
 docker compose up -d --build
 docker compose ps        # all services should be "healthy"
 
-# 6. Initial store and owner (prints a temporary password)
-docker compose exec identidad node dist/cli/create-owner.js --help
+# 6. Initial store and owner (prints a temporary password once)
+docker compose exec identidad node dist/cli/create-owner.js \
+  --tenant-name "Demo Store" --slug demo-store \
+  --email owner@example.com --name "Demo Owner"
 ```
 
 API documentation (Swagger), through the gateway:
