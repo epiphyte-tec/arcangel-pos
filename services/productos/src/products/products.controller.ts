@@ -1,11 +1,7 @@
 import { CurrentUser, type AuthenticatedUser } from '@arcangel/auth';
-import { Controller, Get, Query } from '@nestjs/common';
-import {
-  ApiBearerAuth,
-  ApiOkResponse,
-  ApiTags,
-  ApiUnauthorizedResponse,
-} from '@nestjs/swagger';
+import { ApiProblemResponse } from '@arcangel/problem-details';
+import { Controller, Get, HttpStatus, Query } from '@nestjs/common';
+import { ApiBearerAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { ListProductsQuery } from './dto/list-products.query';
 import { ProductListItemDto, ProductListResponseDto } from './dto/product-list.response';
 import { ProductsService } from './products.service';
@@ -18,7 +14,8 @@ export class ProductsController {
 
   @Get()
   @ApiOkResponse({ type: ProductListResponseDto })
-  @ApiUnauthorizedResponse({ description: 'Token de acceso ausente o inválido.' })
+  @ApiProblemResponse(HttpStatus.BAD_REQUEST, 'Parámetros de consulta inválidos.')
+  @ApiProblemResponse(HttpStatus.UNAUTHORIZED, 'Token de acceso ausente o inválido.')
   async list(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: ListProductsQuery,

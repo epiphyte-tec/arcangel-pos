@@ -1,6 +1,7 @@
 import { JwtAuthModule } from '@arcangel/auth';
 import { DatabaseModule } from '@arcangel/database';
 import { HealthModule } from '@arcangel/health';
+import { ProblemDetailsModule } from '@arcangel/problem-details';
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { createLocalJWKSet } from 'jose';
@@ -8,6 +9,9 @@ import { KeysModule } from './keys/keys.module';
 import { AuthModule } from './auth/auth.module';
 import { MeModule } from './me/me.module';
 import { SigningKeysService } from './keys/signing-keys.service';
+
+const DEFAULT_PROBLEM_TYPE_BASE_URL =
+  'https://github.com/epiphyte-tec/arcangel-pos/blob/main/docs/api/errores.md#';
 
 @Module({
   imports: [
@@ -20,6 +24,19 @@ import { SigningKeysService } from './keys/signing-keys.service';
       }),
     }),
     HealthModule,
+    // Filtro global: toda respuesta de error sale en formato RFC 9457.
+    ProblemDetailsModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => ({
+        // Base de los `type` de ProblemException: '<base>account-locked'.
+        // Por defecto apunta al catálogo de errores del repositorio; el `#`
+        // final convierte cada type en un ancla de ese documento.
+        typeBaseUrl: config.get<string>(
+          'PROBLEM_TYPE_BASE_URL',
+          DEFAULT_PROBLEM_TYPE_BASE_URL,
+        ),
+      }),
+    }),
     KeysModule,
     AuthModule,
     MeModule,

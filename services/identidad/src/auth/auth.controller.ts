@@ -1,21 +1,18 @@
 import { Public } from '@arcangel/auth';
+import { ApiProblemResponse } from '@arcangel/problem-details';
 import {
   Body,
   Controller,
   HttpCode,
-  HttpException,
   HttpStatus,
   Ip,
   Post,
   UnauthorizedException,
 } from '@nestjs/common';
 import {
-  ApiBadRequestResponse,
   ApiNoContentResponse,
   ApiOkResponse,
-  ApiResponse,
   ApiTags,
-  ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import {
   AccountLockedError,
@@ -27,6 +24,7 @@ import { LoginRequestDto } from './dto/login.request';
 import { LoginResponseDto } from './dto/login.response';
 import { RefreshTokenRequestDto } from './dto/refresh-token.request';
 import { SessionsService } from './sessions.service';
+import { accountLockedProblem } from './account-locked.problem';
 import { UserAgent } from './user-agent.decorator';
 
 @ApiTags('auth')
@@ -45,14 +43,15 @@ export class AuthController {
   @Post('login')
   @HttpCode(HttpStatus.OK)
   @ApiOkResponse({ type: LoginResponseDto })
-  @ApiBadRequestResponse({ description: 'Cuerpo inválido.' })
-  @ApiUnauthorizedResponse({
-    description: 'Correo o contraseña incorrectos (mismo mensaje en todos los casos).',
-  })
-  @ApiResponse({
-    status: HttpStatus.LOCKED,
-    description: 'Cuenta bloqueada temporalmente; incluye lockedUntil (ISO 8601).',
-  })
+  @ApiProblemResponse(HttpStatus.BAD_REQUEST, 'Cuerpo inválido.')
+  @ApiProblemResponse(
+    HttpStatus.UNAUTHORIZED,
+    'Correo o contraseña incorrectos (mismo mensaje en todos los casos).',
+  )
+  @ApiProblemResponse(
+    HttpStatus.LOCKED,
+    'Cuenta bloqueada temporalmente; incluye lockedUntil (ISO 8601).',
+  )
   async login(
     @Body() dto: LoginRequestDto,
     @Ip() ip: string,
@@ -74,14 +73,7 @@ export class AuthController {
         throw new UnauthorizedException('Correo o contraseña incorrectos.');
       }
       if (error instanceof AccountLockedError) {
-        throw new HttpException(
-          {
-            statusCode: HttpStatus.LOCKED,
-            message: 'Cuenta bloqueada temporalmente por intentos fallidos.',
-            lockedUntil: error.lockedUntil.toISOString(),
-          },
-          HttpStatus.LOCKED,
-        );
+        throw accountLockedProblem(error);
       }
       throw error;
     }
@@ -91,11 +83,11 @@ export class AuthController {
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
   @ApiOkResponse({ type: LoginResponseDto })
-  @ApiBadRequestResponse({ description: 'Cuerpo inválido.' })
-  @ApiUnauthorizedResponse({
-    description:
-      'Token desconocido, vencido, revocado o reusado (mismo mensaje en todos los casos).',
-  })
+  @ApiProblemResponse(HttpStatus.BAD_REQUEST, 'Cuerpo inválido.')
+  @ApiProblemResponse(
+    HttpStatus.UNAUTHORIZED,
+    'Token desconocido, vencido, revocado o reusado (mismo mensaje en todos los casos).',
+  )
   async refresh(
     @Body() dto: RefreshTokenRequestDto,
     @Ip() ip: string,
@@ -123,7 +115,7 @@ export class AuthController {
   @Post('logout')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Sesión cerrada (o ya no existía).' })
-  @ApiBadRequestResponse({ description: 'Cuerpo inválido.' })
+  @ApiProblemResponse(HttpStatus.BAD_REQUEST, 'Cuerpo inválido.')
   async logout(
     @Body() dto: RefreshTokenRequestDto,
     @Ip() ip: string,

@@ -144,28 +144,29 @@ David es gerente de software con 20 años de experiencia y está recuperando pr�
 - [x] Pruebas de humo en `services/*/scripts/`
 - [x] CI con GitHub Actions: build, pruebas, lint, audit, imágenes y gitleaks; main protegida
 - [x] @arcangel/database y @arcangel/health: conexión, transacciones por tenant y health checks compartidos
+- [x] @arcangel/problem-details: errores RFC 9457 con requestId en todos los servicios
 
 ### Siguiente
-1. **Errores RFC 9457 (Problem Details)** con `requestId`, como filtro global compartido (`packages/`).
-2. **Identidad, administración (solo `owner`):** `GET/PATCH /v1/tenant`, alta y edición de usuarios, revocar sesiones de un usuario. Necesario para dar de alta vendedores; incluye autorización por rol.
-3. **Productos, resto del MVP:** marcas y líneas, alta y edición de productos, entradas de mercancía, traspasos, ajustes, importación de Excel.
-4. **Ventas:** esqueleto, venta idempotente con pagos, outbox.
-5. **Mensajería:** RabbitMQ, relay del outbox y consumidores idempotentes (Productos descuenta existencias, Reportes proyecta).
-6. **Reportes:** esqueleto y read model ("Mi día", ventas por día, ganancia).
-7. **Despliegue de la demo:** VPS con el mismo `docker compose`, HTTPS (ADR nuevo).
-8. **AWS con IaC.**
-9. **Fronts:** web de administración y app móvil POS.
+1. **Identidad, administración (solo `owner`):** `GET/PATCH /v1/tenant`, alta y edición de usuarios, revocar sesiones de un usuario. Necesario para dar de alta vendedores; incluye autorización por rol.
+2. **Productos, resto del MVP:** marcas y líneas, alta y edición de productos, entradas de mercancía, traspasos, ajustes, importación de Excel.
+3. **Ventas:** esqueleto, venta idempotente con pagos, outbox.
+4. **Mensajería:** RabbitMQ, relay del outbox y consumidores idempotentes (Productos descuenta existencias, Reportes proyecta).
+5. **Reportes:** esqueleto y read model ("Mi día", ventas por día, ganancia).
+6. **Despliegue de la demo:** VPS con el mismo `docker compose`, HTTPS (ADR nuevo).
+7. **AWS con IaC.**
+8. **Fronts:** web de administración y app móvil POS.
 
 ### Deuda técnica conocida
 - Smoke de Productos con rol `seller` cuando exista el alta de usuarios (hoy lo cubre solo la prueba unitaria del controller).
 - `auth.service.spec.ts` y `sessions.service.spec.ts` imitan funciones internas de Kysely; migrarlos a `jest.mock` de `withTenant` y `withAuthLookup`, como `password-change.service.spec.ts`.
 - `sessions.service.spec.ts`: faltan los casos de token vencido, usuario inactivo y logout válido.
-- Los errores todavía no usan Problem Details (siguiente, paso 2).
 - `X-Powered-By: Express` visible: quitarlo en el endurecimiento.
 - Un solo rol de base de datos por servicio: separar el rol de migraciones del de la aplicación (ADR futuro).
 - Evaluar `@nestjs/outbox` e `@nestjs/idempotency` antes de construir el relay propio.
 - Revisar `@nestjs/mau` (dependencia sin uso aparente).
 - Prueba de integración de RLS contra un Postgres real (service container en CI)
+- Errores propios del gateway (429, 502, 504) en formato Problem Details
+- Errores de validación estructurados ({ field, message }) y en español
 
 ### Limitaciones aceptadas (documentadas en ADR-0002)
 - El 423 de bloqueo revela que el correo existe.
