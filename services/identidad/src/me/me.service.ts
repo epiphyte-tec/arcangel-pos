@@ -1,7 +1,7 @@
 import { InvalidAccessTokenError, type AuthenticatedUser } from '@arcangel/auth';
 import { Inject, Injectable } from '@nestjs/common';
-import { DATABASE, type Database } from '../database/database.module';
-import { withTenant } from '../database/tenant-transaction';
+import { DATABASE, withTenant } from '@arcangel/database';
+import type { Database } from '../database/database';
 import { MeRepository, type MeRow } from './me.repository';
 
 @Injectable()

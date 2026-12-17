@@ -1,9 +1,20 @@
+import { DatabaseModule } from '@arcangel/database';
 import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
-import { DatabaseModule } from '../database/database.module';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { OnboardingModule } from '../onboarding/onboarding.module';
 
+// Sin HealthModule: el CLI no levanta un servidor HTTP.
 @Module({
-  imports: [ConfigModule.forRoot({ isGlobal: true }), DatabaseModule, OnboardingModule],
+  imports: [
+    ConfigModule.forRoot({ isGlobal: true }),
+    DatabaseModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => ({
+        connectionString: config.getOrThrow<string>('DATABASE_URL'),
+        poolMax: 10,
+      }),
+    }),
+    OnboardingModule,
+  ],
 })
 export class CliModule {}

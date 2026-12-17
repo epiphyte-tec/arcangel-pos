@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { PasswordHasher } from '../auth/password-hasher.service';
-import { DATABASE, type Database } from '../database/database.module';
-import { withTenant } from '../database/tenant-transaction';
+import { DATABASE, withTenant } from '@arcangel/database';
+import type { Database } from '../database/database';
 import { OnboardingRepository } from './onboarding.repository';
 
 export interface CreateTenantWithOwnerInput {

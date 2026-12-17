@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { DATABASE, type Database } from '../database/database.module';
-import { withTenant } from '../database/tenant-transaction';
+import { DATABASE, withTenant } from '@arcangel/database';
+import type { Database } from '../database/database';
 import { ProductsRepository, type ListProductsFilter } from './products.repository';
 
 @Injectable()

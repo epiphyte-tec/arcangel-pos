@@ -1,4 +1,4 @@
-import type { Database } from '../database/database.module';
+import type { Database } from '../database/database';
 import { AccountLockedError, InvalidCredentialsError } from './auth.errors';
 import type { AuthRepository, UserForLogin } from './auth.repository';
 import { AuthService } from './auth.service';
