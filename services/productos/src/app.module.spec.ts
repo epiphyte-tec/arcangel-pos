@@ -1,6 +1,6 @@
+import { HealthModule } from '@arcangel/health';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { AppModule } from './app.module';
-import { HealthController } from './health/health.controller';
 import { ProductsController } from './products/products.controller';
 
 /**
@@ -61,8 +61,11 @@ describe('AppModule', () => {
     expect(moduleRef.get(ProductsController)).toBeInstanceOf(ProductsController);
   });
 
-  it('resuelve HealthController', () => {
-    expect(moduleRef.get(HealthController)).toBeInstanceOf(HealthController);
+  it('resuelve HealthModule (de @arcangel/health)', () => {
+    // El paquete no exporta HealthController, solo el módulo. Si su controller
+    // no pudiera recibir DATABASE, compile() ya habría fallado en beforeAll:
+    // Nest instancia todos los controllers al compilar.
+    expect(moduleRef.get(HealthModule)).toBeInstanceOf(HealthModule);
   });
 
   it('no descarga el JWKS al compilar', () => {

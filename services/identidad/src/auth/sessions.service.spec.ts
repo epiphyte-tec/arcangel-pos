@@ -1,4 +1,4 @@
-import type { Database } from '../database/database.module';
+import type { Database } from '../database/database';
 import { InvalidRefreshTokenError } from './auth.errors';
 import type { AuthRepository, RefreshTokenForRefresh } from './auth.repository';
 import { SessionsService } from './sessions.service';

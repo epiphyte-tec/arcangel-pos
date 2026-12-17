@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { withAuthLookup } from '../database/auth-lookup';
-import { DATABASE, type Database } from '../database/database.module';
-import { withTenant } from '../database/tenant-transaction';
+import { DATABASE, withTenant } from '@arcangel/database';
+import type { Database } from '../database/database';
 import { InvalidRefreshTokenError } from './auth.errors';
 import { AuthRepository } from './auth.repository';
 import type { LoginResult } from './auth.service';
@@ -98,10 +98,12 @@ export class SessionsService {
     }
 
     // 6. Canjear y rotar en una sola transacción.
-    const outcome = await withTenant<RedeemOutcome>(
+    // El tipo del resultado va en el callback: withTenant<DB, T> deduce DB del
+    // Kysely y T de lo que regresa `work`.
+    const outcome = await withTenant(
       this.db,
       current.tenant_id,
-      async (trx) => {
+      async (trx): Promise<RedeemOutcome> => {
         const redeemed = await this.repository.markRefreshTokenUsed(
           trx,
           current.id,

@@ -1,9 +1,9 @@
 import { JwtAuthModule } from '@arcangel/auth';
+import { DatabaseModule } from '@arcangel/database';
+import { HealthModule } from '@arcangel/health';
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { createLocalJWKSet } from 'jose';
-import { DatabaseModule } from './database/database.module';
-import { HealthModule } from './health/health.module';
 import { KeysModule } from './keys/keys.module';
 import { AuthModule } from './auth/auth.module';
 import { MeModule } from './me/me.module';
@@ -12,7 +12,13 @@ import { SigningKeysService } from './keys/signing-keys.service';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
-    DatabaseModule,
+    DatabaseModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => ({
+        connectionString: config.getOrThrow<string>('DATABASE_URL'),
+        poolMax: 10,
+      }),
+    }),
     HealthModule,
     KeysModule,
     AuthModule,

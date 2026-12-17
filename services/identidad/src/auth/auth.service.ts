@@ -1,9 +1,9 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { Inject, Injectable, OnModuleInit } from '@nestjs/common';
 import { withAuthLookup } from '../database/auth-lookup';
-import { DATABASE, type Database } from '../database/database.module';
+import { DATABASE, withTenant } from '@arcangel/database';
+import type { Database } from '../database/database';
 import type { UserRole } from '../database/db.types';
-import { withTenant } from '../database/tenant-transaction';
 import { AccountLockedError, InvalidCredentialsError } from './auth.errors';
 import { AuthRepository } from './auth.repository';
 import { PasswordHasher } from './password-hasher.service';

@@ -1,6 +1,6 @@
 import type { AuthenticatedUser } from '@arcangel/auth';
-import type { Database } from '../database/database.module';
-import { withTenant } from '../database/tenant-transaction';
+import { withTenant } from '@arcangel/database';
+import type { Database } from '../database/database';
 import {
   AccountLockedError,
   InvalidCurrentPasswordError,
@@ -19,7 +19,10 @@ import type { PasswordHasher } from './password-hasher.service';
  * mockTrx se lee dentro de la función, al llamarla, no al crear el mock.
  */
 const mockTrx = { fake: 'trx' };
-jest.mock('../database/tenant-transaction', () => ({
+jest.mock('@arcangel/database', () => ({
+  // Conserva el resto del paquete (DATABASE, DatabaseModule); solo se
+  // reemplaza withTenant.
+  ...jest.requireActual<typeof import('@arcangel/database')>('@arcangel/database'),
   withTenant: jest.fn(
     (_db: unknown, _tenantId: string, work: (trx: unknown) => Promise<unknown>) =>
       work(mockTrx),
