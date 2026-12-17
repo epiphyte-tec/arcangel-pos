@@ -5,11 +5,12 @@
     "packages/auth",
     "packages/database",
     "packages/health",
+    "packages/problem-details",
     "services/*"
   ],
   "scripts": {
     "build": "npm run build --workspaces --if-present",
-    "build:packages": "npm run build -w @arcangel/auth && npm run build -w @arcangel/database && npm run build -w @arcangel/health",
+    "build:packages": "npm run build -w @arcangel/auth && npm run build -w @arcangel/database && npm run build -w @arcangel/health && npm run build -w @arcangel/problem-details",
     "test": "npm test --workspaces --if-present",
     "lint": "npm run lint --workspaces --if-present"
   }
