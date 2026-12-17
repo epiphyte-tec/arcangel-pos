@@ -2,11 +2,14 @@
   "name": "arcangel-pos",
   "private": true,
   "workspaces": [
-    "packages/*",
+    "packages/auth",
+    "packages/database",
+    "packages/health",
     "services/*"
   ],
   "scripts": {
     "build": "npm run build --workspaces --if-present",
+    "build:packages": "npm run build -w @arcangel/auth && npm run build -w @arcangel/database && npm run build -w @arcangel/health",
     "test": "npm test --workspaces --if-present",
     "lint": "npm run lint --workspaces --if-present"
   }
