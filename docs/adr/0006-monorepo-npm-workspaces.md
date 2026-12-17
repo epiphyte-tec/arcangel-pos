@@ -23,6 +23,6 @@ construyen con la raíz del repo como contexto, y `.dockerignore` de la raíz ex
 ## Consecuencias
 - Una corrección en `packages/` llega a todos los servicios en el siguiente build.
 - Los servicios ya no son proyectos npm independientes: las dependencias se instalan desde la raíz.
-- Cada Dockerfile copia los `package.json` de todos los workspaces (lo exige `npm ci` con lockfile único).
+- El Dockerfile único copia los package.json de todos los workspaces; al agregar un workspace se añade una línea en sus stages build y deps
 - Los paquetes se compilan antes que los servicios (orden de `workspaces`).
 - Si los builds se vuelven lentos, reevaluar Nx o Turborepo.

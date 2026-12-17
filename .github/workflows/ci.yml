@@ -43,7 +43,13 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - name: Build
-        run: docker build -f services/${{ matrix.service }}/Dockerfile -t ${{ matrix.service }}:ci .
+        # Imagen base desde el espejo público de AWS de las imágenes oficiales de Docker Hub:
+        # mismo contenido, sin el límite de descargas por IP que afecta a los runners compartidos.
+        run: >
+          docker build
+          --build-arg SERVICE=${{ matrix.service }}
+          --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:26-alpine
+          -t ${{ matrix.service }}:ci .
 
   secrets:
     name: Escaneo de secretos
@@ -54,5 +60,6 @@ jobs:
         with:
           fetch-depth: 0             # historial completo, no solo el último commit
       - name: gitleaks
-        # --redact: los logs de un repo público los ve cualquiera; nunca imprimir un secreto.
-        run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest detect --source=/repo --redact -v
+        # Imagen en ghcr.io (sin el límite de descargas de Docker Hub) y versión fija:
+        # con "latest", un cambio de versión podría romper CI sin que cambiara nada en el repo.
+        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 detect --source=/repo --redact -v

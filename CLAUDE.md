@@ -25,7 +25,8 @@ infra/postgres/init/     creación de las 4 bases y sus usuarios (solo en el pri
 infra/gateway/           configuración de Nginx (API Gateway)
 packages/                código compartido entre servicios (npm workspaces, ADR-0006)
 packages/auth/           validación de JWT compartida: verificador, guard global, @Public(), @CurrentUser()
-services/<servicio>/     una app NestJS por servicio, con su .env, db/migrations/, scripts/ y Dockerfile
+services/<servicio>/     una app NestJS por servicio, con su .env, db/migrations/, scripts/ 
+Dockerfile               imagen de cualquier servicio (--build-arg SERVICE=<servicio>)
 package.json             raíz del monorepo: workspaces y scripts globales; lockfile único
 docker-compose.yml       entorno local completo (los builds usan la raíz como contexto)
 ```
@@ -152,7 +153,6 @@ David es gerente de software con 20 años de experiencia y está recuperando pr�
 
 ### Deuda técnica conocida
 - `database/` y `health/` duplicados entre servicios: extraer a `packages/` (ADR-0006).
-- Dockerfiles casi idénticos por servicio: unificar en uno con `ARG SERVICE` cuando haya más servicios.
 - Smoke de Productos con rol `seller` cuando exista el alta de usuarios (hoy lo cubre solo la prueba unitaria del controller).
 - `auth.service.spec.ts` y `sessions.service.spec.ts` imitan funciones internas de Kysely; migrarlos a `jest.mock` de `withTenant` y `withAuthLookup`, como `password-change.service.spec.ts`.
 - `sessions.service.spec.ts`: faltan los casos de token vencido, usuario inactivo y logout válido.
