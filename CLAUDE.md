@@ -88,6 +88,7 @@ packages/health/         /health (liveness) y /health/ready (readiness)
 - Commits con Conventional Commits: `feat(productos): crear endpoint de traspasos`.
 - Nada de secretos en Git: cada servicio tiene `.env.example` versionado y `.env` ignorado.
 - README principal en inglés (`README.md`) con versión en español (`README.es.md`); el resto de la documentación, en español.
+- El lint corre con --deny-warnings: cero advertencias. Una supresión va en la línea exacta y con su motivo.
 
 ## Comandos
 
@@ -159,14 +160,12 @@ David es gerente de software con 20 años de experiencia y está recuperando pr�
 - Smoke de Productos con rol `seller` cuando exista el alta de usuarios (hoy lo cubre solo la prueba unitaria del controller).
 - `auth.service.spec.ts` y `sessions.service.spec.ts` imitan funciones internas de Kysely; migrarlos a `jest.mock` de `withTenant` y `withAuthLookup`, como `password-change.service.spec.ts`.
 - `sessions.service.spec.ts`: faltan los casos de token vencido, usuario inactivo y logout válido.
-- Los paquetes de packages/ no tienen script de lint.
 - Los errores todavía no usan Problem Details (siguiente, paso 2).
 - `X-Powered-By: Express` visible: quitarlo en el endurecimiento.
 - Un solo rol de base de datos por servicio: separar el rol de migraciones del de la aplicación (ADR futuro).
 - Evaluar `@nestjs/outbox` e `@nestjs/idempotency` antes de construir el relay propio.
 - Revisar `@nestjs/mau` (dependencia sin uso aparente).
 - Prueba de integración de RLS contra un Postgres real (service container en CI)
-- create-owner: soportar --help; ejemplo completo en el README
 
 ### Limitaciones aceptadas (documentadas en ADR-0002)
 - El 423 de bloqueo revela que el correo existe.
