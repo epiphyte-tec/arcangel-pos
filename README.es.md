@@ -91,7 +91,9 @@ docker compose up -d --build
 docker compose ps        # todos los servicios deben estar "healthy"
 
 # 6. Tienda inicial y su dueño (imprime una contraseña temporal)
-docker compose exec identidad node dist/cli/create-owner.js --help
+docker compose exec identidad node dist/cli/create-owner.js \
+  --tenant-name "Demo Store" --slug demo-store \
+  --email owner@example.com --name "Demo Owner"
 ```
 
 Documentación de la API (Swagger), a través del gateway:
