@@ -20,9 +20,9 @@ const user: AuthenticatedUser = {
 // decoradores, así que se prueba @Public() de verdad, no un mock.
 class TestController {
   @Public()
-  open(): void {}
+  open(this: void) {}
 
-  closed(): void {}
+  closed(this: void) {}
 }
 
 /** ExecutionContext mínimo: lo que el guard usa y nada más. */

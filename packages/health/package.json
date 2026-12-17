@@ -9,7 +9,8 @@
     "build": "tsc -p tsconfig.build.json",
     "test": "NODE_OPTIONS=--experimental-vm-modules jest",
     "test:watch": "NODE_OPTIONS=--experimental-vm-modules jest --watch",
-    "test:cov": "NODE_OPTIONS=--experimental-vm-modules jest --coverage"
+    "test:cov": "NODE_OPTIONS=--experimental-vm-modules jest --coverage",
+    "lint": "oxlint --type-aware --deny-warnings src/"
   },
   "peerDependencies": {
     "@arcangel/auth": "^0.0.1",
@@ -31,6 +32,8 @@
     "kysely": "^0.29.9",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
+    "oxlint": "^1.58.0",
+    "oxlint-tsgolint": "^7.0.2001",
     "ts-jest": "^29.4.0",
     "ts-node": "^10.9.2",
     "typescript": "^6.0.2"
