@@ -1,7 +1,7 @@
 # ADR-0002: Servicio de Identidad propio basado en estándares (JWT / JWKS)
 
 - **Estado:** Aceptado
-- **Fecha:** 2026-11-11 (actualizado 2026-12-08)
+- **Fecha:** 2026-11-11 (actualizado 2026-12-18)
 
 ## Contexto
 Todos los servicios deben estar protegidos: cada petición necesita un usuario autenticado, su tienda (`tenant_id`) y su rol. El sistema debe correr en un entorno permanente de costo casi nulo (un servidor pequeño) y no depender de un proveedor de nube.
@@ -25,7 +25,7 @@ Servicio de Identidad propio que **sigue los estándares** de la industria:
 ## Consecuencias
 - Portable a cualquier entorno; consumo de recursos mínimo.
 - Como sigue estándares, puede reemplazarse por Cognito o Keycloak cambiando configuración en los demás servicios.
-- **Pendiente para después del MVP:** recuperación de contraseña, MFA, rotación de llaves de firma.
+- **Pendiente para después del MVP:** recuperación de contraseña por correo, MFA, rotación de llaves de firma.
 - Nota: en una empresa con equipo y presupuesto, la recomendación sería un proveedor gestionado. Aquí se elige servicio propio por costo, portabilidad y aprendizaje.
 
 ### Sesiones (fase 5)
@@ -42,3 +42,11 @@ Servicio de Identidad propio que **sigue los estándares** de la industria:
 - El cambio revoca todas las sesiones del usuario **excepto la actual**, identificada por el claim `sid` (el `family_id` de la sesión).
 - Todo endpoint exige JWT por defecto (guard global); los públicos se declaran con `@Public()`.
 - Pendiente: revisar las contraseñas nuevas contra listas de contraseñas filtradas.
+
+### Administración y recuperación de acceso (fase 7)
+- La administración (tienda y usuarios) es solo para `owner`, con `@Roles('owner')` y un `RolesGuard` en `@arcangel/auth`: un `seller` recibe 403.
+- **Contraseñas temporales generadas por el sistema** (alta de usuario y restablecimiento), mostradas una sola vez. El dueño nunca escoge contraseñas por otros. Cambiarla en el primer login es opcional en el MVP; hacerlo obligatorio queda para después.
+- **Baja lógica:** un usuario nunca se borra (sus ventas lo referencian); `disabled` revoca todas sus sesiones y se puede reactivar.
+- **Siempre al menos un `owner` activo**, verificado de forma atómica en la transacción; un dueño no puede cambiar su propio rol ni su estado.
+- **Recuperación de acceso sin correo en el MVP:** el dueño restablece la contraseña de un empleado (nueva temporal, revoca sesiones, limpia el bloqueo); si el único dueño olvida la suya, el operador del servidor usa el CLI `reset-password` (llave de emergencia). La recuperación por correo llegará con un proveedor de correo (SES en AWS).
+- El desbloqueo manual por el dueño queda fuera del MVP: el bloqueo expira solo en 15 minutos, o se restablece la contraseña.

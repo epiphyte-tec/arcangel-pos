@@ -1,6 +1,6 @@
 # Arquitectura interna de un servicio
 
-Cómo se organiza el código **dentro** de cada servicio NestJS. Aplica igual a Identidad, Productos, Ventas y Reportes.
+Cómo se organiza el código **dentro** de cada servicio NestJS y qué viene de los paquetes compartidos. Aplica igual a Identidad, Productos, Ventas y Reportes.
 
 ## Las capas
 
@@ -8,19 +8,23 @@ Cómo se organiza el código **dentro** de cada servicio NestJS. Aplica igual a 
 Petición HTTP
      │
      ▼
-┌──────────────┐  Qué entra y qué sale por HTTP: rutas, validación de la                      entrada,
-│  Controller  │  códigos de respuesta, roles requeridos. NO tiene reglas                     de negocio
-└──────┬───────┘  ni SQL. Si mañana la entrada fuera una cola en vez de                       HTTP, esto cambia.
+ Guards globales (@arcangel/auth)    JWT válido (salvo @Public) → request.user; @Roles(...) → 403
+     ▼
+┌──────────────┐  Qué entra y qué sale por HTTP: rutas, validación de la entrada (DTOs),
+│  Controller  │  códigos de respuesta, roles requeridos, allow-list de la respuesta.
+└──────┬───────┘  NO tiene reglas de negocio ni SQL. Traduce errores de dominio a HTTP.
        ▼
-┌──────────────┐  Los casos de uso: "registrar un traspaso", "aplicar una                     importación".
-│   Service    │  Aquí viven las reglas de negocio y se abre la transacción.
-└──────┬───────┘  No sabe de HTTP ni escribe SQL directamente.
+┌──────────────┐  Los casos de uso: "registrar un traspaso", "dar de alta un usuario".
+│   Service    │  Aquí viven las reglas de negocio y se abren las transacciones (withTenant).
+└──────┬───────┘  No sabe de HTTP ni escribe SQL directamente. Lanza errores de dominio.
        ▼
-┌──────────────┐  Acceso a datos: las consultas SQL con Kysely. Una función                   por consulta
-│  Repository  │  ("buscar productos con existencias", "insertar                              movimiento").
-└──────┬───────┘  No decide reglas: solo lee y escribe.
+┌──────────────┐  Acceso a datos: las consultas SQL con Kysely. Una función por consulta.
+│  Repository  │  No abre transacciones ni decide reglas: recibe `trx`, solo lee y escribe.
+└──────┬───────┘
        ▼
-   PostgreSQL
+   PostgreSQL (RLS por tenant)
+
+ Cualquier excepción sin manejar → filtro global (@arcangel/problem-details) → RFC 9457 + requestId
 ```
 
 **La regla de dependencia:** cada capa solo conoce a la de abajo. El controller llama al service; el service llama al repository. Nunca al revés, y el controller nunca salta directo al repository.
@@ -30,33 +34,40 @@ Petición HTTP
 ### Por qué separar así
 
 - **Cada cosa tiene un solo lugar.** ¿Un bug en una regla de negocio? Está en el service. ¿Una consulta lenta? En el repository.
-- **Se prueba por partes.** El service se prueba con un repository falso, sin base de datos; el repository se prueba contra una base real.
-- **Se puede cambiar una capa sin tocar las otras.** Si una consulta se reescribe por rendimiento, el service ni se entera.
+- **Se prueba por partes.** El service se prueba con un repository falso, sin base de datos (`jest.mock('@arcangel/database')` para `withTenant`); el repository, contra una base real.
+- **Se puede cambiar una capa sin tocar las otras.**
+
+## Código compartido (`packages/`, ADR-0006)
+
+| Paquete | Qué da | Cómo se usa en un servicio |
+|---|---|---|
+| `@arcangel/auth` | Verificador JWT (RS256, `iss`, `aud`, `exp`, forma de claims), guard global, `@Public()`, `@CurrentUser()`, `AuthenticatedUser` (`userId`, `tenantId`, `role`, `sessionId`), `InvalidAccessTokenError` | `JwtAuthModule.forRootAsync({ inject, useFactory: () => ({ issuer, audience, getKeySet }) })`. `getKeySet` es perezosa: JWKS local en Identidad, `createRemoteJWKSet` en los demás |
+| `@arcangel/database` | `DatabaseModule` (global), token `DATABASE`, `withTenant<DB, T>(db, tenantId, work)` | `DatabaseModule.forRootAsync({ inject: [ConfigService], useFactory: c => ({ connectionString: c.getOrThrow('DATABASE_URL'), poolMax: 10 }) })`. Cada servicio define `export type Database = Kysely<DB>` con su `db.types.ts` |
+| `@arcangel/health` | `GET /health` (liveness, sin base) y `GET /health/ready` (readiness, `select 1`, 503 si falla), públicos | `HealthModule` en `AppModule` |
+| `@arcangel/problem-details` | Filtro global RFC 9457 con `requestId`, `ProblemException` para errores del dominio | `ProblemDetailsModule.forRootAsync(...)` con `typeBaseUrl`; `new ProblemException({ status, type, title, detail, extensions })` |
 
 ## Organización por funcionalidad, no por capa
 
-Las carpetas se agrupan por **funcionalidad** (módulo), y dentro de cada una van sus capas:
-
 ```
 src/
-├── main.ts                    arranque: versionado, Swagger, puerto
-├── app.module.ts              módulo raíz: importa los demás
-├── database/                  infraestructura compartida por todo el servicio
-│   ├── database.module.ts       conexión Kysely (pool de conexiones)
-│   ├── db.types.ts              tipos de las tablas, GENERADOS con kysely-codegen
-│   └── tenant-transaction.ts    abre transacción + set_config del tenant
-├── health/
-│   ├── health.module.ts
-│   └── health.controller.ts
+├── main.ts                    arranque: ValidationPipe global, versionado, Swagger, trust proxy, puerto
+├── app.module.ts              módulo raíz: Config, DatabaseModule, JwtAuthModule, HealthModule,
+│                              ProblemDetailsModule y los módulos de funcionalidad
+├── database/
+│   ├── database.ts              export type Database = Kysely<DB>
+│   └── db.types.ts              tipos de las tablas, GENERADOS con kysely-codegen (no se editan)
 └── products/
     ├── products.module.ts       declara controller, service y repository
     ├── products.controller.ts   HTTP
     ├── products.service.ts      casos de uso
     ├── products.repository.ts   SQL
+    ├── products.errors.ts       errores de dominio
     └── dto/                     forma de lo que entra y sale (Data Transfer Objects)
+scripts/                       pruebas de humo (smoke-*.sh): solo imprimen códigos HTTP
+db/migrations/                 dbmate (SQL); db/seeds/ datos de desarrollo
 ```
 
-Así, todo lo de productos está junto. La alternativa (una carpeta `controllers/`, otra `services/`, otra `repositories/`) obliga a saltar entre carpetas para entender una sola funcionalidad.
+Todo lo de una funcionalidad está junto. La alternativa (una carpeta `controllers/`, otra `services/`, otra `repositories/`) obliga a saltar entre carpetas para entender una sola funcionalidad.
 
 ## El módulo: cómo se conectan las piezas
 
@@ -68,19 +79,30 @@ Así, todo lo de productos está junto. La alternativa (una carpeta `controllers
 export class ProductsModule {}
 ```
 
-NestJS lee esto y arma el grafo: cuando el controller pide un `ProductsService` en su constructor, Nest lo crea y se lo **inyecta**; lo mismo el service con el repository. Ninguna clase hace `new` de sus dependencias. Es inyección de dependencias, igual que en Spring.
+NestJS arma el grafo e **inyecta** las dependencias (como Spring). Un módulo solo puede inyectar sus propios providers y lo que **exportan** los módulos que importa (o los módulos globales). El error `Nest can't resolve dependencies of X (?)` casi siempre es un provider que falta en `providers` o en `exports`; lo detecta `app.module.spec.ts`, que compila el `AppModule` sin base ni red.
 
 ## DTOs
 
-Un DTO (*Data Transfer Object*) define la forma exacta de lo que entra o sale por la API. Sirve para validar la entrada, para documentar Swagger y para **no exponer la tabla tal cual**: por ejemplo, el DTO de respuesta decide que `cost` solo aparece para el rol Dueño.
+Un DTO define la forma exacta de lo que entra o sale por la API: valida la entrada (class-validator), documenta Swagger y evita **exponer la tabla tal cual**. La respuesta se arma con una **allow-list explícita** en el controller.
+
+## Patrones obligatorios (detalle en `CLAUDE.md`)
+
+- Transacciones cortas con `withTenant`; nada lento dentro (Argon2, HTTP, firmas).
+- Los errores que deben dejar rastro se lanzan **después** del commit (el callback regresa una señal; el `throw` va afuera).
+- "Usar una sola vez" y contadores: un `UPDATE` condicional atómico, nunca leer y luego escribir.
+- Un `UPDATE` que debía afectar una fila y afecta 0 se lanza como error (RLS pudo ocultar la fila).
+- Además de RLS, filtro explícito por `tenant_id`.
 
 ## Dónde va cada regla del proyecto
 
-| Regla                                                         | Capa                                     |
-| ------------------------------------------------------------- | ---------------------------------------- |
-| Validar que `quantity` sea un entero positivo                 | DTO (validación de entrada)              |
-| Ocultar `cost` si el rol no es `owner`                        | Controller / DTO de respuesta            |
-| "Un traspaso genera salida y entrada con el mismo `group_id`" | Service                                  |
-| Abrir la transacción y fijar `app.tenant_id`                  | Service, con el helper de `database/`    |
-| Escribir el evento en el outbox en la misma transacción       | Service (llama al repository del outbox) |
-| `SELECT` de productos con sus existencias                     | Repository                               |
+| Regla | Capa |
+|---|---|
+| Validar que `quantity` sea un entero positivo | DTO (validación de entrada) |
+| Solo `owner` puede administrar usuarios | Controller (`@Roles('owner')`) |
+| Ocultar `cost` si el rol no es `owner` (`role === 'owner'`) | Controller (allow-list de la respuesta) |
+| "Un traspaso genera salida y entrada con el mismo `group_id`" | Service |
+| "Siempre debe existir un `owner` activo" | Service, con verificación atómica en la transacción |
+| Abrir la transacción y fijar `app.tenant_id` | Service, con `withTenant` de `@arcangel/database` |
+| Escribir el evento en el outbox en la misma transacción | Service (llama al repository del outbox) |
+| `SELECT` de productos con sus existencias | Repository |
+| Convertir un error de dominio en 409/422 | Controller (`ProblemException`) |
