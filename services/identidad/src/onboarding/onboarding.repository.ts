@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { Transaction } from 'kysely';
-import type { DB, JsonObject, TenantStatus, UserRole } from '../database/db.types';
+import type { DB, TenantStatus, UserRole } from '../database/db.types';
 
 export interface InsertTenantData {
   id: string;
@@ -24,16 +24,11 @@ export interface InsertUserData {
   role: UserRole;
 }
 
-export interface InsertOutboxEventData {
-  tenantId: string;
-  eventType: string;
-  payload: JsonObject;
-}
-
 /**
- * Escrituras del alta de una tienda (tenant + usuario dueño + evento).
+ * Escrituras del alta de una tienda (tenant + usuario dueño). Los eventos los
+ * escribe OutboxRepository.
  * No abre transacciones: el service las abre con `withTenant` y pasa `trx`,
- * para que las tres inserciones se confirmen o se deshagan juntas (outbox).
+ * para que estas inserciones y los eventos se confirmen o se deshagan juntos.
  */
 @Injectable()
 export class OnboardingRepository {
@@ -62,20 +57,6 @@ export class OnboardingRepository {
         display_name: data.displayName,
         password_hash: data.passwordHash,
         role: data.role,
-      })
-      .execute();
-  }
-
-  async insertOutboxEvent(trx: Transaction<DB>, data: InsertOutboxEventData): Promise<void> {
-    await trx
-      .insertInto('outbox')
-      .values({
-        tenant_id: data.tenantId,
-        event_type: data.eventType,
-        // Serializamos explícitamente: node-postgres convierte los arrays de JS
-        // en arrays de Postgres ({...}), no en JSON. Con un string, Postgres
-        // hace el cast a jsonb sin ambigüedad.
-        payload: JSON.stringify(data.payload),
       })
       .execute();
   }

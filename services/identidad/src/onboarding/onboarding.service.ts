@@ -3,6 +3,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { PasswordHasher } from '../auth/password-hasher.service';
 import { DATABASE, withTenant } from '@arcangel/database';
 import type { Database } from '../database/database';
+import { OutboxRepository } from '../outbox/outbox.repository';
 import { OnboardingRepository } from './onboarding.repository';
 
 export interface CreateTenantWithOwnerInput {
@@ -71,6 +72,7 @@ export class OnboardingService {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
     private readonly repository: OnboardingRepository,
+    private readonly outbox: OutboxRepository,
     private readonly passwordHasher: PasswordHasher,
   ) {}
 
@@ -105,7 +107,7 @@ export class OnboardingService {
         // Nunca incluyen el hash de la contraseña (docs/api/01-identidad.md).
         const occurredAt = new Date().toISOString();
 
-        await this.repository.insertOutboxEvent(trx, {
+        await this.outbox.insertEvent(trx, {
           tenantId,
           eventType: 'TenantUpdated',
           // Estado completo de la tienda: los consumidores (Reportes necesita la
@@ -121,7 +123,7 @@ export class OnboardingService {
           },
         });
 
-        await this.repository.insertOutboxEvent(trx, {
+        await this.outbox.insertEvent(trx, {
           tenantId,
           eventType: 'UserCreated',
           payload: {
