@@ -167,21 +167,49 @@ export class AuthService implements OnModuleInit {
     // sola vez y todas las sesiones del proceso compartirían familia.
     const familyId = randomUUID();
 
-    await withTenant(this.db, user.tenant_id, async (trx) => {
-      await this.repository.registerSuccessfulLogin(trx, user.id);
-      await this.repository.insertRefreshToken(trx, {
-        tenantId: user.tenant_id,
-        userId: user.id,
-        tokenHash: refresh.tokenHash,
-        familyId,
-        deviceName: input.deviceName,
-        expiresAt: refresh.expiresAt,
-      });
-      await this.repository.insertAuthEvent(trx, {
-        ...event,
-        type: 'login_succeeded',
-      });
-    });
+    const loggedIn = await withTenant(
+      this.db,
+      user.tenant_id,
+      async (trx): Promise<boolean> => {
+        // Solo si el hash verificado en el paso 4 sigue siendo el vigente y el
+        // usuario sigue activo: entre Argon2 y este UPDATE pudieron cambiar la
+        // contraseña o darlo de baja (ver registerSuccessfulLogin).
+        const registered = await this.repository.registerSuccessfulLogin(
+          trx,
+          user.id,
+          user.password_hash,
+        );
+
+        // Perdió la carrera contra una revocación: sin refresh token. El 401
+        // se lanza afuera, para que el commit guarde el evento.
+        if (!registered) {
+          await this.repository.insertAuthEvent(trx, {
+            ...event,
+            type: 'login_failed',
+          });
+          return false;
+        }
+
+        await this.repository.insertRefreshToken(trx, {
+          tenantId: user.tenant_id,
+          userId: user.id,
+          tokenHash: refresh.tokenHash,
+          familyId,
+          deviceName: input.deviceName,
+          expiresAt: refresh.expiresAt,
+        });
+        await this.repository.insertAuthEvent(trx, {
+          ...event,
+          type: 'login_succeeded',
+        });
+        return true;
+      },
+    );
+
+    // Después del commit, el mismo 401 de siempre: no se revela la causa.
+    if (!loggedIn) {
+      throw new InvalidCredentialsError();
+    }
 
     // Después del commit: firmar un JWT no toca la base.
     const access = await this.tokens.issueAccessToken({

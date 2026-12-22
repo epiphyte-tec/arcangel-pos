@@ -154,10 +154,26 @@ export class AuthRepository {
     return { lockedUntil: row.locked_until };
   }
 
+  /**
+   * Registra el login exitoso, solo si el usuario sigue activo y con el mismo
+   * hash que se verificó con Argon2. Regresa true si actualizó la fila.
+   *
+   * A diferencia de registerFailedAttempt, 0 filas es un resultado válido y
+   * no un error de programación: Argon2 se verifica FUERA de la transacción
+   * (tarda decenas de ms), y en ese intervalo alguien pudo cambiar la
+   * contraseña o dar de baja al usuario y revocar sus sesiones. Si este UPDATE
+   * no exigiera el hash y el estado, el login crearía una sesión nueva justo
+   * después de esa revocación, con una contraseña que ya no es la vigente.
+   *
+   * Como es un UPDATE, Postgres bloquea la fila: si la revocación está en
+   * curso, este UPDATE espera su commit y vuelve a evaluar el WHERE con los
+   * valores nuevos.
+   */
   async registerSuccessfulLogin(
     trx: Transaction<DB>,
     userId: string,
-  ): Promise<void> {
+    verifiedPasswordHash: string,
+  ): Promise<boolean> {
     const result = await trx
       .updateTable('users')
       .set({
@@ -166,14 +182,45 @@ export class AuthRepository {
         last_login_at: sql<Date>`now()`,
       })
       .where('id', '=', userId)
+      .where('password_hash', '=', verifiedPasswordHash)
+      .where('status', '=', 'active')
       .executeTakeFirst();
 
-    // Mismo motivo que en registerFailedAttempt.
-    if (result.numUpdatedRows === 0n) {
-      throw new Error(
-        `registerSuccessfulLogin no actualizó al usuario ${userId}.`,
-      );
-    }
+    return result.numUpdatedRows === 1n;
+  }
+
+  /**
+   * Bloquea la fila del usuario (FOR SHARE) hasta el commit, solo si sigue
+   * activo. Regresa true si lo encontró.
+   *
+   * Quien revoca sesiones (cambio de contraseña, baja) modifica PRIMERO la
+   * fila del usuario y después los tokens. Este bloqueo pone a los dos en
+   * fila sobre la misma fila:
+   * - Si la revocación llegó antes, el refresh espera su commit y encuentra
+   *   al usuario inactivo (false) o, en el paso siguiente, su token ya
+   *   revocado (markRefreshTokenUsed regresa false).
+   * - Si el refresh llegó antes, la revocación espera a que haga commit y
+   *   después revoca también el token nuevo que este refresh insertó.
+   * Sin el bloqueo, la revocación podría leer los tokens antes de que exista
+   * el nuevo, y ese token sobreviviría.
+   *
+   * FOR SHARE y no FOR UPDATE: dos bloqueos compartidos no chocan entre sí,
+   * así que dos dispositivos del mismo usuario pueden renovar a la vez; solo
+   * esperan a quien modifica la fila del usuario.
+   */
+  async lockUserForSession(
+    trx: Transaction<DB>,
+    userId: string,
+  ): Promise<boolean> {
+    const row = await trx
+      .selectFrom('users')
+      .select('id')
+      .where('id', '=', userId)
+      .where('status', '=', 'active')
+      .forShare()
+      .executeTakeFirst();
+
+    return row !== undefined;
   }
 
   async insertRefreshToken(

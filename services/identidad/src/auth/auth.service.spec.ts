@@ -83,7 +83,7 @@ describe('AuthService.login', () => {
     repository = {
       findUserForLogin: jest.fn(),
       registerFailedAttempt: jest.fn(),
-      registerSuccessfulLogin: jest.fn().mockResolvedValue(undefined),
+      registerSuccessfulLogin: jest.fn().mockResolvedValue(true),
       insertRefreshToken: jest.fn().mockResolvedValue(undefined),
       insertAuthEvent: jest.fn().mockResolvedValue(undefined),
     };
@@ -174,13 +174,38 @@ describe('AuthService.login', () => {
     expect(eventTypes()).toEqual(['login_failed']);
   });
 
+  it('contraseña correcta, pero la cambiaron o lo dieron de baja en ese instante: InvalidCredentialsError sin sesión', async () => {
+    repository.findUserForLogin.mockResolvedValue(buildUser());
+    hasher.verify.mockResolvedValue(true);
+    // El UPDATE no encontró la fila con ese hash y status 'active'.
+    repository.registerSuccessfulLogin.mockResolvedValue(false);
+
+    await expect(service.login(input)).rejects.toBeInstanceOf(
+      InvalidCredentialsError,
+    );
+
+    expect(repository.registerSuccessfulLogin).toHaveBeenCalledWith(
+      fakeDb.trx,
+      USER_ID,
+      REAL_HASH,
+    );
+    expect(eventTypes()).toEqual(['login_failed']);
+    expect(repository.insertRefreshToken).not.toHaveBeenCalled();
+    expect(tokens.issueAccessToken).not.toHaveBeenCalled();
+  });
+
   it('éxito: inserta el refresh token con un familyId nuevo y regresa los tokens', async () => {
     repository.findUserForLogin.mockResolvedValue(buildUser());
     hasher.verify.mockResolvedValue(true);
 
     const result = await service.login(input);
 
-    expect(repository.registerSuccessfulLogin).toHaveBeenCalledWith(fakeDb.trx, USER_ID);
+    // Con el hash que se verificó con Argon2: el UPDATE lo exige en el WHERE.
+    expect(repository.registerSuccessfulLogin).toHaveBeenCalledWith(
+      fakeDb.trx,
+      USER_ID,
+      REAL_HASH,
+    );
     expect(repository.insertRefreshToken).toHaveBeenCalledWith(fakeDb.trx, {
       tenantId: TENANT_ID,
       userId: USER_ID,
