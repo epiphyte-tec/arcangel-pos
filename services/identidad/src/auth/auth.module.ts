@@ -20,6 +20,8 @@ import { PasswordChangeService } from './password-change.service';
     SessionsService,
     PasswordChangeService,
   ],
-  exports: [PasswordChangeService],
+  // AuthRepository: users/ lo usa para la bitácora (auth_events) y, en el
+  // PR C, para revocar las sesiones de un usuario.
+  exports: [PasswordChangeService, AuthRepository],
 })
 export class AuthModule {}
