@@ -12,6 +12,12 @@
     "build": "npm run build --workspaces --if-present",
     "build:packages": "npm run build -w @arcangel/auth && npm run build -w @arcangel/database && npm run build -w @arcangel/health && npm run build -w @arcangel/problem-details",
     "test": "npm test --workspaces --if-present",
-    "lint": "npm run lint --workspaces --if-present"
+    "lint": "npm run lint --workspaces --if-present",
+    "test:db:up": "docker compose -f docker-compose.test.yml up -d --wait",
+    "test:db:down": "docker compose -f docker-compose.test.yml down",
+    "test:integration": "npm run test:integration --workspaces --if-present"
+  },
+  "devDependencies": {
+    "dbmate": "^2.39.0"
   }
 }

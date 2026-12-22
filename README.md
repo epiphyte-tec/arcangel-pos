@@ -55,7 +55,8 @@ Every significant decision is recorded as an Architecture Decision Record in [`d
 
 ## Quality and process
 
-- **CI on every pull request** (GitHub Actions): build, unit tests, lint, dependency audit, Docker image builds and secret scanning (gitleaks). `main` is protected: nothing merges with a red check.
+- **CI on every pull request** (GitHub Actions): build, unit tests, integration tests against a real PostgreSQL, lint, dependency audit, Docker image builds and secret scanning (gitleaks). `main` is protected: nothing merges with a red check.
+- **Integration tests** (identity service) run as the service's own database role, without mocking the database: tenant isolation with Row-Level Security, session and user-administration race conditions, and migrations applied, rolled back and re-applied.
 - **CodeQL** static analysis and Dependabot alerts.
 - **Smoke tests** per service in `services/*/scripts/`.
 - Small pull requests, Conventional Commits, and documented trade-offs (known limitations are written down, not hidden).

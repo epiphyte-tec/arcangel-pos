@@ -55,7 +55,8 @@ Cada decisión importante está documentada como ADR (Architecture Decision Reco
 
 ## Calidad y proceso
 
-- **CI en cada pull request** (GitHub Actions): build, pruebas unitarias, lint, auditoría de dependencias, build de las imágenes de Docker y escaneo de secretos (gitleaks). `main` está protegida: nada entra con un check en rojo.
+- **CI en cada pull request** (GitHub Actions): build, pruebas unitarias, pruebas de integración contra PostgreSQL real, lint, auditoría de dependencias, build de las imágenes de Docker y escaneo de secretos (gitleaks). `main` está protegida: nada entra con un check en rojo.
+- **Pruebas de integración** (servicio de identidad) con el rol de base de datos del propio servicio, sin simular la base de datos: aislamiento entre tiendas con Row-Level Security, carreras de sesiones y de administración de usuarios, y migraciones de ida y vuelta.
 - Análisis estático con **CodeQL** y alertas de Dependabot.
 - **Pruebas de humo** por servicio en `services/*/scripts/`.
 - Pull requests pequeños, Conventional Commits y concesiones documentadas (las limitaciones conocidas están escritas, no escondidas).

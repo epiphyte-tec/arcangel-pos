@@ -29,6 +29,7 @@ services/<servicio>/     una app NestJS por servicio, con su .env, db/migrations
 Dockerfile               imagen de cualquier servicio (--build-arg SERVICE=<servicio>)
 package.json             raíz del monorepo: workspaces y scripts globales; lockfile único
 docker-compose.yml       entorno local completo (los builds usan la raíz como contexto)
+docker-compose.test.yml  Postgres desechable para las pruebas de integración (puerto 5433, datos en memoria)
 packages/database/       conexión Kysely (DatabaseModule) y withTenant  
 packages/health/         /health (liveness) y /health/ready (readiness)
 packages/problem-details/ errores RFC 9457 con requestId
@@ -45,7 +46,8 @@ packages/problem-details/ errores RFC 9457 con requestId
 **Datos y SQL** (ADR-0001, ADR-0004)
 - SQL como fuente de verdad: migraciones en `.sql` con **dbmate**, consultas con **Kysely**. Sin ORM.
 - **Una migración que ya está en `main` nunca se edita.** Los cambios van en una migración nueva.
-- Toda migración se prueba con `dbmate up`, `dbmate rollback` y `dbmate up`.
+- Toda migración se prueba con `dbmate up`, `dbmate rollback` y `dbmate up`. En Identidad, CI ya lo hace en cada pull request.
+- Lo que depende de RLS, bloqueos o atomicidad se prueba contra Postgres real (`*.int-spec.ts`), no con mocks, y siempre con el rol del servicio, nunca con `postgres` (un superusuario se salta RLS).
 - Dinero: `numeric(12,2)` en la base y **texto decimal** en JSON (`"800.00"`). Nunca `float` ni `number`.
 - Tablas de historia (movimientos, ventas, pagos, devoluciones, bitácora) son de solo INSERT.
 - Unicidad: intentar el INSERT y traducir el error con `isUniqueViolation`; nunca buscar antes (RLS oculta las filas de otras tiendas y otra petición podría ganar).
@@ -114,6 +116,10 @@ cd services/<servicio> && dbmate up         # aplicar migraciones (lee el .env d
 dbmate status | dbmate rollback             # ver estado / deshacer la última
 
 services/*/scripts/smoke-*.sh               # pruebas de humo (solo imprimen códigos HTTP, nunca tokens)
+
+npm run test:db:up                          # Postgres de prueba en el 5433 (desechable, en memoria)
+npm run test:integration                    # migra la base de prueba y corre los *.int-spec.ts
+npm run test:db:down                        # apagarlo (sus datos desaparecen)
 ```
 
 ## Cómo colaborar con David
@@ -155,16 +161,16 @@ David es gerente de software con 20 años de experiencia y está recuperando pr�
 - [x] CI con GitHub Actions: build, pruebas, lint, audit, imágenes y gitleaks; main protegida
 - [x] @arcangel/database y @arcangel/health: conexión, transacciones por tenant y health checks compartidos
 - [x] @arcangel/problem-details: errores RFC 9457 con requestId en todos los servicios
+- [x] Pruebas de integración de Identidad contra Postgres real (19: RLS, carreras de sesiones y administración de usuarios), en local y en CI, más migraciones de ida y vuelta en CI
 
 ### Siguiente
-1. **Prueba de integración contra un Postgres real en CI** (RLS, carreras de sesiones y bajas simultáneas).
-2. **Productos, resto del MVP:** marcas y líneas, alta y edición de productos, entradas de mercancía, traspasos, ajustes, importación de Excel.
-3. **Ventas:** esqueleto, venta idempotente con pagos, outbox.
-4. **Mensajería:** RabbitMQ, relay del outbox y consumidores idempotentes (Productos descuenta existencias, Reportes proyecta).
-5. **Reportes:** esqueleto y read model ("Mi día", ventas por día, ganancia).
-6. **Despliegue de la demo:** VPS con el mismo `docker compose`, HTTPS (ADR nuevo).
-7. **AWS con IaC.**
-8. **Fronts:** web de administración y app móvil POS.
+1. **Productos, resto del MVP:** marcas y líneas, alta y edición de productos, entradas de mercancía, traspasos, ajustes, importación de Excel.
+2. **Ventas:** esqueleto, venta idempotente con pagos, outbox.
+3. **Mensajería:** RabbitMQ, relay del outbox y consumidores idempotentes (Productos descuenta existencias, Reportes proyecta).
+4. **Reportes:** esqueleto y read model ("Mi día", ventas por día, ganancia).
+5. **Despliegue de la demo:** VPS con el mismo `docker compose`, HTTPS (ADR nuevo).
+6. **AWS con IaC.**
+7. **Fronts:** web de administración y app móvil POS.
 
 ### Deuda técnica conocida
 - `auth.service.spec.ts` y `sessions.service.spec.ts` imitan funciones internas de Kysely; migrarlos a `jest.mock` de `withTenant` y `withAuthLookup`, como `password-change.service.spec.ts`.
@@ -178,6 +184,8 @@ David es gerente de software con 20 años de experiencia y está recuperando pr�
 - Productos configura el `ValidationPipe` y el versionado en `main.ts`: extraer `configure-app.ts`, como en Identidad
 - Reportes consume `TenantUpdated`, pero `docs/db/reportes.dbml` no tiene dónde guardar la zona horaria de la tienda (falta `dim_tenants`)
 - Algunos smokes pasan el token como argumento de curl; usar `-H @<(...)` como `smoke-tenant.sh`
+- El CLI `reset-password` imprime la contraseña temporal: en AWS no debe correr como tarea independiente (p. ej. una tarea de ECS), porque su salida iría a CloudWatch. Correrlo de forma interactiva, o que se niegue a imprimir si la salida no es una terminal (TTY).
+- Productos aún no tiene pruebas de integración contra Postgres real ni migraciones de ida y vuelta en CI.
 
 ### Limitaciones aceptadas (documentadas en ADR-0002)
 - El 423 de bloqueo revela que el correo existe.
