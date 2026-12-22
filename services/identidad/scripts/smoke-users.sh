@@ -7,12 +7,23 @@
 #
 # OJO con --crear:
 # - Deja un usuario vendedor en la base (smoke-<timestamp>@arcangel.test) en
-#   cada ejecución. Los usuarios no se borran; se podrán deshabilitar con el
-#   PR C (PATCH /v1/users/{id}).
-# - Su contraseña temporal solo vive en la memoria del script: nunca se
-#   imprime y se pierde al terminar. Ese usuario ya no se puede usar después.
+#   cada ejecución, y lo deja DADO DE BAJA (status disabled) al terminar. Los
+#   usuarios no se borran: es una baja lógica.
+# - Sus contraseñas (la temporal y la del restablecimiento) solo viven en la
+#   memoria del script: nunca se imprimen y se descartan con unset en cuanto
+#   dejan de usarse.
 # - Prueba con ese vendedor el 403 en /v1/users y /v1/tenant, y que Productos
 #   no le muestre el costo. Necesita al menos un producto en la tienda.
+# - Después prueba con él el PR C: reset-password (la contraseña anterior y
+#   el refresh token anterior dejan de servir), revoke-sessions y la baja
+#   (PATCH status disabled: ya no puede iniciar sesión).
+# - Hace 5 logins (dueño, vendedor con la temporal, contraseña anterior,
+#   contraseña nueva y contraseña nueva tras la baja). El gateway permite una
+#   ráfaga de 6 en /v1/auth/login: si algo falla con 429, espera un minuto y
+#   vuelve a correrlo.
+# - NO prueba la baja sobre uno mismo, a propósito: si esa regla fallara, el
+#   script dejaría a la tienda sin dueño activo, y recuperarla exigiría tocar
+#   la base. La cubre users.http.spec.ts (422 cannot-modify-self).
 #
 # Solo imprime códigos HTTP: nunca tokens, contraseñas ni cuerpos. Los JSON
 # van por stdin (-d @-) y los tokens por un descriptor (-H @<(...)): así no
@@ -62,6 +73,32 @@ code() {
   fi
 }
 
+# $1 = correo, $2 = contraseña, $3 = deviceName → imprime solo el código HTTP.
+login_code() {
+  email="$1" password="$2" deviceName="$3" body email password deviceName \
+    | curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/v1/auth/login" \
+        -H 'Content-Type: application/json' -d @-
+}
+
+# $1 = correo, $2 = contraseña, $3 = deviceName → imprime tres líneas:
+# accessToken, refreshToken y user.id (vacías si el login falló). Se leen con
+# `read` desde una sustitución de proceso: nunca pasan por la terminal.
+login_full() {
+  email="$1" password="$2" deviceName="$3" body email password deviceName \
+    | curl -s -X POST "$BASE/v1/auth/login" -H 'Content-Type: application/json' -d @- \
+    | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{
+        let o={}; try { o=JSON.parse(s) } catch {}
+        console.log(o.accessToken ?? ""); console.log(o.refreshToken ?? ""); console.log(o.user?.id ?? "") })'
+}
+
+# $1 = refresh token → imprime solo el código HTTP. El token va en el body
+# por stdin, igual que las contraseñas.
+refresh_code() {
+  refreshToken="$1" body refreshToken \
+    | curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/v1/auth/refresh" \
+        -H 'Content-Type: application/json' -d @-
+}
+
 # $1 = correo, $2 = contraseña, $3 = deviceName → imprime el access token.
 login() {
   email="$1" password="$2" deviceName="$3" body email password deviceName \
@@ -103,8 +140,11 @@ TEMP_PASS=$(printf '%s' "${OUT%$'\n'*}" | field temporaryPassword)
 unset OUT
 [ -n "$TEMP_PASS" ] || { echo "FALLO el alta no regresó contraseña temporal"; exit 1; }
 
-SELLER=$(login "$NEW_EMAIL" "$TEMP_PASS" smoke-users-seller)
-unset TEMP_PASS
+# Conserva también el refresh token y el id: los usan las pruebas del PR C.
+# La contraseña temporal NO se descarta todavía: se prueba que deje de
+# servir después del restablecimiento.
+{ read -r SELLER; read -r SELLER_REFRESH; read -r SELLER_ID; } \
+  < <(login_full "$NEW_EMAIL" "$TEMP_PASS" smoke-users-seller)
 if [ -n "$SELLER" ]; then echo "OK    login del vendedor con la contraseña temporal"
 else echo "FALLO login del vendedor con la contraseña temporal"; exit 1; fi
 
@@ -128,5 +168,53 @@ elif [ "$WITH_COST" -ne 0 ]; then
 else
   echo "OK    ninguno de $TOTAL productos trae la llave cost"
 fi
+unset SELLER # ya no se usa su access token
+
+# ---------------------------------------------------------------
+# --crear, PR C: restablecimiento, revocación de sesiones y baja
+# ---------------------------------------------------------------
+[ -n "$SELLER_ID" ] || { echo "FALLO el login del vendedor no regresó user.id"; exit 1; }
+
+# 1. El dueño restablece la contraseña del vendedor.
+OUT=$(curl -s -w '\n%{http_code}' -X POST "$BASE/v1/users/$SELLER_ID/reset-password" \
+  -H @<(bearer "$OWNER"))
+check "reset-password por el dueño" "${OUT##*$'\n'}" 200
+NEW_PASS=$(printf '%s' "${OUT%$'\n'*}" | field temporaryPassword)
+unset OUT
+[ -n "$NEW_PASS" ] || { echo "FALLO reset-password no regresó contraseña"; exit 1; }
+
+# 2. La contraseña y el refresh token anteriores ya no sirven; la nueva sí.
+check "login con la contraseña anterior" \
+  "$(login_code "$NEW_EMAIL" "$TEMP_PASS" smoke-users-seller)" 401
+unset TEMP_PASS
+check "refresh con el token anterior al restablecimiento" "$(refresh_code "$SELLER_REFRESH")" 401
+unset SELLER_REFRESH
+
+{ read -r SELLER; read -r SELLER_REFRESH; read -r _; } \
+  < <(login_full "$NEW_EMAIL" "$NEW_PASS" smoke-users-seller)
+if [ -n "$SELLER" ] && [ -n "$SELLER_REFRESH" ]; then
+  echo "OK    login con la contraseña nueva"
+else
+  echo "FALLO login con la contraseña nueva"; FAILED=1
+fi
+unset SELLER # solo interesa su refresh token
+
+# 3. El dueño cierra todas sus sesiones: el refresh de ese último login muere.
+check "revoke-sessions por el dueño" \
+  "$(code "$OWNER" POST "$BASE/v1/users/$SELLER_ID/revoke-sessions")" 204
+check "refresh tras revoke-sessions" "$(refresh_code "$SELLER_REFRESH")" 401
+unset SELLER_REFRESH
+
+# 4. Baja: ya no puede iniciar sesión, ni con la contraseña vigente.
+check "PATCH status disabled" \
+  "$(code "$OWNER" PATCH "$BASE/v1/users/$SELLER_ID" "$(status=disabled body status)")" 200
+check "login del vendedor dado de baja" \
+  "$(login_code "$NEW_EMAIL" "$NEW_PASS" smoke-users-seller)" 401
+unset NEW_PASS
+
+OUT=$(curl -s -w '\n%{http_code}' "$BASE/v1/users/$SELLER_ID" -H @<(bearer "$OWNER"))
+check "GET /users/{id} del vendedor" "${OUT##*$'\n'}" 200
+check "status del vendedor" "$(printf '%s' "${OUT%$'\n'*}" | field status)" disabled
+unset OUT OWNER
 
 exit $FAILED

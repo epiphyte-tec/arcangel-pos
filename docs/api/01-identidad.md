@@ -84,11 +84,18 @@ Usuario en las respuestas: `{ id, email, displayName, role, status, lastLoginAt,
 
 **Edición (`PATCH /v1/users/{id}`)**
 
-- `status: "disabled"` es una **baja lógica**: el usuario nunca se borra (sus ventas lo referencian). Revoca **todas** sus sesiones (`revoked_reason` `user_disabled`) y registra `user_disabled`. Con `status: "active"` se reactiva.
-- Cambio de `role`: se aplica en el siguiente refresh (el refresh vuelve a leer el rol), como máximo 15 minutos. Registra `user_updated`.
-- **Siempre debe existir al menos un `owner` activo.** Desactivar o degradar al último dueño responde `409`, `type` `last-owner`. La verificación es **atómica dentro de la transacción** (dos dueños degradándose al mismo tiempo no pueden dejar la tienda sin dueño).
-- Un dueño **no puede cambiar su propio `role` ni su `status`** por este endpoint: `422`, `type` `cannot-modify-self`. Para su contraseña usa `/v1/me/password`.
-- Emite `UserUpdated`.
+- Campos editables: `displayName`, `role` y `status`, todos opcionales. El **correo no es editable**: es el identificador de login y es único en todo el sistema. Un cuerpo vacío (`{}`), un campo en `null` o un campo no editable (`email`, `tenantId`) responden `400`.
+- Enviar los valores actuales responde `200` con el usuario, sin escribir ni registrar nada.
+- `status: "disabled"` es una **baja lógica**: el usuario nunca se borra (sus ventas lo referencian). Revoca **todas** sus sesiones (`revoked_reason` `user_disabled`) y registra `user_disabled`. Con `status: "active"` se reactiva y registra `user_updated`; sus sesiones anteriores no reviven, tiene que iniciar sesión de nuevo.
+- Cambio de `displayName` o de `role`: registra `user_updated`. El rol nuevo se aplica en el siguiente refresh (el refresh vuelve a leer el rol), como máximo 15 minutos.
+- Un dueño **no puede cambiar su propio `role` ni su `status`**: `422`, `type` `cannot-modify-self`. Sí puede cambiar su propio `displayName`.
+- **Siempre queda al menos un `owner` activo**, sin necesidad de contar dueños:
+  - quien edita es un dueño activo verificado **en la base** dentro de la transacción (no basta el rol del token);
+  - no puede cambiar su propio rol ni su estado;
+  - las ediciones de usuarios de una tienda van en fila (bloqueo de la fila de `tenants`).
+
+  Entonces, después de cualquier edición, quien la hizo sigue siendo dueño activo. Si dos dueños se dan de baja mutuamente a la vez, uno lo logra y el otro recibe `403`: cuando le toca su turno, ya no es dueño activo.
+- Emite `UserUpdated` con el estado completo (`displayName`, `role`, `status`).
 
 **Restablecer contraseña (`POST /v1/users/{id}/reset-password`)**
 
@@ -98,10 +105,12 @@ Usuario en las respuestas: `{ id, email, displayName, role, status, lastLoginAt,
 ```
 
 - Genera una contraseña temporal nueva (mismas reglas que el alta), revoca **todas** sus sesiones (`revoked_reason` `password_reset`) y limpia el bloqueo por intentos (`failed_login_count = 0`, `locked_until = null`).
-- Sobre uno mismo: `422`, `type` `cannot-modify-self` (usar `/v1/me/password`).
-- Registra `password_reset`.
+- La respuesta lleva `Cache-Control: no-store` (contiene una contraseña).
+- Sobre uno mismo: `422`, `type` `cannot-modify-self` (usar `/v1/me/password`, que pide la contraseña actual).
+- Un usuario dado de baja sigue sin poder entrar: la contraseña cambia, pero el login lo rechaza hasta que un dueño lo reactive.
+- Registra `password_reset`. **No publica evento** en el outbox: la contraseña no es parte del estado que copian otros servicios.
 
-**Revocar sesiones (`POST /v1/users/{id}/revoke-sessions`)**: revoca todas sus familias (`revoked_reason` `admin_revoked`) y registra `sessions_revoked`. Idempotente.
+**Revocar sesiones (`POST /v1/users/{id}/revoke-sessions`)**: revoca todas sus familias (`revoked_reason` `admin_revoked`) y registra `sessions_revoked`. Idempotente: si no había sesiones vivas, responde igual (`204`) y no registra evento. Se permite sobre uno mismo (p. ej. el dueño perdió un dispositivo); su access token actual sigue vivo hasta 15 minutos.
 
 ## CLI (operador del servidor)
 
@@ -112,12 +121,27 @@ Para lo que no puede hacerse desde la API. Se ejecutan dentro del contenedor (`d
 | `create-owner` | Alta de la tienda inicial y su dueño (contraseña temporal impresa una vez) |
 | `reset-password --email <correo>` | **Llave de emergencia** (*break-glass*): el dueño olvidó su contraseña y no hay otro dueño. Genera una temporal, revoca sus sesiones, limpia el bloqueo y la imprime una vez. Registra `password_reset` |
 
+```bash
+docker compose exec identidad node dist/cli/reset-password.js --email dueno@ejemplo.com
+```
+
+Busca al usuario por correo con `app.auth_lookup` (solo lectura, la única forma de encontrarlo sin conocer su tienda) y escribe después con el tenant del usuario. Si el usuario está dado de baja, avisa por stderr: la contraseña cambia, pero no podrá entrar hasta que un dueño lo reactive. Códigos de salida: `0` éxito, `1` falló al ejecutar (p. ej. correo inexistente), `2` error de uso.
+
+**¿Quién perdió su contraseña?**
+
+| Quién | Cómo se recupera |
+|---|---|
+| Un vendedor | Cualquier dueño activo: `POST /v1/users/{id}/reset-password` |
+| Un dueño, y hay otro dueño activo | El otro dueño, por la API (no puede hacérselo a sí mismo) |
+| El único dueño | El operador del servidor: CLI `reset-password` |
+| Alguien que la recuerda y quiere cambiarla | Él mismo: `POST /v1/me/password` (pide la actual) |
+
 ## Auditoría (`auth_events`)
 
 Tipos existentes: `login_succeeded`, `login_failed`, `logout`, `token_refreshed`, `token_reuse_detected`, `account_locked`, `password_changed`.
-Tipos de la administración: `user_created`, `user_updated`, `user_disabled`, `sessions_revoked`, `password_reset`. La migración `add_user_admin_audit` ya agregó los cinco al enum; hoy solo se registra `user_created`, y los demás llegan con el PR C.
+Tipos de la administración: `user_created`, `user_updated`, `user_disabled`, `sessions_revoked`, `password_reset`. Los cinco se registran (migración `add_user_admin_audit`).
 
-`user_id` es el usuario **afectado** y `actor_user_id` quien hizo el cambio. `actor_user_id` es nulo cuando el cambio lo hizo el propio usuario (login, logout, cambio de su contraseña) o el CLI.
+`user_id` es el usuario **afectado** y `actor_user_id` quien hizo el cambio. `actor_user_id` es nulo cuando el cambio lo hizo el propio usuario (login, logout, cambio de su contraseña) o el CLI. Las operaciones de administración siempre lo llevan, también cuando son sobre uno mismo (cambiar su `displayName`, cerrar sus sesiones).
 
 ## Eventos publicados (outbox)
 
@@ -129,7 +153,6 @@ Tipos de la administración: `user_created`, `user_updated`, `user_disabled`, `s
 |---|---|---|
 | `account-locked` | 423 | Demasiados intentos fallidos (login o cambio de contraseña) |
 | `email-unavailable` | 409 | Alta con un correo ya registrado |
-| `last-owner` | 409 | Desactivar o degradar al último dueño activo |
 | `cannot-modify-self` | 422 | Cambiar el propio rol o estado, o restablecer la propia contraseña por la administración |
 
 ## Fuera del MVP
@@ -142,4 +165,4 @@ Recuperación de contraseña por correo (enlace con token de un solo uso; con SE
 |---|---|
 | A ✅ | `@Roles()` y `RolesGuard` en `@arcangel/auth` (403); `GET`/`PATCH /v1/tenant` con `TenantUpdated` |
 | B ✅ | Migración (valores nuevos de `auth_events`); `GET /v1/users`, `GET /v1/users/{id}`, `POST /v1/users` con contraseña temporal y `UserCreated` |
-| C | `PATCH /v1/users/{id}` (regla del último dueño, baja lógica con revocación), `revoke-sessions`, `reset-password`, CLI `reset-password`; smoke de baja y restablecimiento |
+| C ✅ | `PATCH /v1/users/{id}` (siempre un dueño activo, baja lógica con revocación), `revoke-sessions`, `reset-password`, CLI `reset-password`; smoke de baja y restablecimiento |

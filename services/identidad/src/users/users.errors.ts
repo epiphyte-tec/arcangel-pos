@@ -27,3 +27,23 @@ export class ActorNotActiveOwnerError extends Error {
     this.name = 'ActorNotActiveOwnerError';
   }
 }
+
+/** El PATCH no trae ningún campo: no hay nada que modificar. */
+export class EmptyUserUpdateError extends Error {
+  constructor() {
+    super('Envía al menos un campo para modificar.');
+    this.name = 'EmptyUserUpdateError';
+  }
+}
+
+/**
+ * El dueño intenta hacerse a sí mismo una operación que no se permite por
+ * esta vía (p. ej. darse de baja o restablecer su propia contraseña, que va
+ * por /me/password). Recibe el mensaje porque cada operación explica su caso.
+ */
+export class CannotModifySelfError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'CannotModifySelfError';
+  }
+}

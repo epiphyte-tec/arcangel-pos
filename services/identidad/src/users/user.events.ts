@@ -1,4 +1,4 @@
-import type { UserRole } from '../database/db.types';
+import type { UserRole, UserStatus } from '../database/db.types';
 import type { InsertOutboxEventData } from '../outbox/outbox.repository';
 
 export interface UserEventData {
@@ -29,6 +29,33 @@ export function userCreatedEvent(user: UserEventData, occurredAt: Date): InsertO
       tenantId: user.tenantId,
       displayName: user.displayName,
       role: user.role,
+      updatedAt: occurredAt.toISOString(),
+    },
+  };
+}
+
+export interface UserUpdatedEventData extends UserEventData {
+  status: UserStatus;
+}
+
+/**
+ * Evento UserUpdated: el estado COMPLETO del usuario después del cambio, no
+ * solo los campos modificados. Así el consumidor reemplaza su copia sin
+ * leer la anterior, y si recibe eventos repetidos o fuera de orden, cada uno
+ * se basta solo (gana el de updatedAt más reciente).
+ *
+ * Sin correo, por la misma razón que UserCreated.
+ */
+export function userUpdatedEvent(user: UserUpdatedEventData, occurredAt: Date): InsertOutboxEventData {
+  return {
+    tenantId: user.tenantId,
+    eventType: 'UserUpdated',
+    payload: {
+      userId: user.id,
+      tenantId: user.tenantId,
+      displayName: user.displayName,
+      role: user.role,
+      status: user.status,
       updatedAt: occurredAt.toISOString(),
     },
   };

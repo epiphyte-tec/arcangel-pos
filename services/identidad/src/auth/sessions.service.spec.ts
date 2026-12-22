@@ -65,6 +65,7 @@ describe('SessionsService', () => {
     Pick<
       AuthRepository,
       | 'findRefreshTokenByHash'
+      | 'lockUserForSession'
       | 'markRefreshTokenUsed'
       | 'revokeRefreshTokenFamily'
       | 'insertRefreshToken'
@@ -99,6 +100,7 @@ describe('SessionsService', () => {
   beforeEach(() => {
     repository = {
       findRefreshTokenByHash: jest.fn(),
+      lockUserForSession: jest.fn().mockResolvedValue(true),
       markRefreshTokenUsed: jest.fn(),
       revokeRefreshTokenFamily: jest.fn().mockResolvedValue(1),
       insertRefreshToken: jest.fn().mockResolvedValue(undefined),
@@ -170,6 +172,40 @@ describe('SessionsService', () => {
         TOKEN_ID,
       );
       expectReuseHandled();
+    });
+
+    it('lockUserForSession regresa false (lo dieron de baja): lanza el error sin escribir nada', async () => {
+      repository.findRefreshTokenByHash.mockResolvedValue(buildToken());
+      repository.lockUserForSession.mockResolvedValue(false);
+
+      await expect(service.refresh(input)).rejects.toBeInstanceOf(
+        InvalidRefreshTokenError,
+      );
+
+      expect(repository.lockUserForSession).toHaveBeenCalledWith(
+        fakeDb.trx,
+        USER_ID,
+      );
+      // La baja ya revocó sus sesiones: ni canje, ni token nuevo, ni evento.
+      expect(repository.markRefreshTokenUsed).not.toHaveBeenCalled();
+      expect(repository.revokeRefreshTokenFamily).not.toHaveBeenCalled();
+      expect(repository.insertRefreshToken).not.toHaveBeenCalled();
+      expect(repository.insertAuthEvent).not.toHaveBeenCalled();
+      expect(tokens.issueAccessToken).not.toHaveBeenCalled();
+    });
+
+    it('bloquea al usuario antes de canjear el token (orden usuario → tokens)', async () => {
+      repository.findRefreshTokenByHash.mockResolvedValue(buildToken());
+      repository.markRefreshTokenUsed.mockResolvedValue(true);
+
+      await service.refresh(input);
+
+      // El orden inverso podría causar deadlocks con PasswordChangeService.
+      const [lockOrder] = repository.lockUserForSession.mock.invocationCallOrder;
+      const [markOrder] = repository.markRefreshTokenUsed.mock.invocationCallOrder;
+      expect(lockOrder).toBeDefined();
+      expect(markOrder).toBeDefined();
+      expect(lockOrder).toBeLessThan(markOrder);
     });
 
     it('éxito: el token nuevo hereda family_id y expires_at del anterior', async () => {

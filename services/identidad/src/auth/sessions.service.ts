@@ -104,6 +104,22 @@ export class SessionsService {
       this.db,
       current.tenant_id,
       async (trx): Promise<RedeemOutcome> => {
+        // El orden importa: siempre la fila del usuario primero y los tokens
+        // después, igual que PasswordChangeService (updatePassword y luego
+        // revokeOtherUserSessions). Con el orden invertido, este refresh
+        // tendría el token y esperaría al usuario mientras la revocación tiene
+        // al usuario y espera el token: un deadlock.
+        const userActive = await this.repository.lockUserForSession(
+          trx,
+          current.user_id,
+        );
+
+        // Lo dieron de baja entre el paso 1 y aquí: la baja ya revocó sus
+        // sesiones, así que no hay nada que escribir.
+        if (!userActive) {
+          return { ok: false };
+        }
+
         const redeemed = await this.repository.markRefreshTokenUsed(
           trx,
           current.id,

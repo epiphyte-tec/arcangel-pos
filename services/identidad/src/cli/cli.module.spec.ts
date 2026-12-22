@@ -1,5 +1,7 @@
 import { Test, type TestingModule } from '@nestjs/testing';
+import { SigningKeysService } from '../keys/signing-keys.service';
 import { OnboardingService } from '../onboarding/onboarding.service';
+import { RecoveryService } from '../recovery/recovery.service';
 import { CliModule } from './cli.module';
 
 /**
@@ -47,5 +49,36 @@ describe('CliModule', () => {
     expect(moduleRef.get(OnboardingService, { strict: false })).toBeInstanceOf(
       OnboardingService,
     );
+  });
+
+  it('resuelve RecoveryService e inicia sin la llave JWT (AuthDataModule, no AuthModule)', async () => {
+    // RecoveryService necesita AuthRepository. Si RecoveryModule importara
+    // AuthModule en lugar de AuthDataModule, arrastraría KeysModule, y el CLI
+    // exigiría la llave privada JWT para restablecer una contraseña.
+    //
+    // compile() no basta para detectarlo: SigningKeysService lee la llave en
+    // onModuleInit, y ese hook solo corre con init(). Por eso este caso crea
+    // su propio módulo y lo inicia. La variable apunta a una ruta inexistente
+    // en vez de borrarse: ConfigModule la volvería a cargar desde .env (las
+    // variables ya definidas en process.env tienen prioridad sobre .env).
+    const originalKeyFile = process.env.JWT_PRIVATE_KEY_FILE;
+    process.env.JWT_PRIVATE_KEY_FILE = '/no-existe/jwt-private.pem';
+
+    let cliRef: TestingModule | undefined;
+    try {
+      cliRef = await Test.createTestingModule({ imports: [CliModule] }).compile();
+      await cliRef.init(); // fallaría aquí si SigningKeysService estuviera en el grafo
+
+      expect(cliRef.get(RecoveryService, { strict: false })).toBeInstanceOf(RecoveryService);
+      // Y la prueba directa: KeysModule no forma parte del CLI.
+      expect(() => cliRef?.get(SigningKeysService, { strict: false })).toThrow();
+    } finally {
+      await cliRef?.close();
+      if (originalKeyFile === undefined) {
+        delete process.env.JWT_PRIVATE_KEY_FILE;
+      } else {
+        process.env.JWT_PRIVATE_KEY_FILE = originalKeyFile;
+      }
+    }
   });
 });
