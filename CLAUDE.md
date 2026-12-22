@@ -24,13 +24,14 @@ docs/                    brief, modelo de dominio, ADRs, contratos de API, diagr
 infra/postgres/init/     creación de las 4 bases y sus usuarios (solo en el primer arranque)
 infra/gateway/           configuración de Nginx (API Gateway)
 packages/                código compartido entre servicios (npm workspaces, ADR-0006)
-packages/auth/           validación de JWT compartida: verificador, guard global, @Public(), @CurrentUser()
+packages/auth/           validación de JWT compartida: verificador, guard global, @Public(), @CurrentUser(), @Roles()
 services/<servicio>/     una app NestJS por servicio, con su .env, db/migrations/, scripts/ 
 Dockerfile               imagen de cualquier servicio (--build-arg SERVICE=<servicio>)
 package.json             raíz del monorepo: workspaces y scripts globales; lockfile único
 docker-compose.yml       entorno local completo (los builds usan la raíz como contexto)
 packages/database/       conexión Kysely (DatabaseModule) y withTenant  
 packages/health/         /health (liveness) y /health/ready (readiness)
+packages/problem-details/ errores RFC 9457 con requestId
 ```
 
 ## Reglas no negociables
@@ -49,7 +50,6 @@ packages/health/         /health (liveness) y /health/ready (readiness)
 - Tablas de historia (movimientos, ventas, pagos, devoluciones, bitácora) son de solo INSERT.
 
 **Patrones de servicios** (`docs/03-arquitectura-de-servicios.md`)
-- Las abre el service con withTenant (de @arcangel/database) o withAuthLookup (solo en Identidad)
 - Los repositories no abren transacciones ni deciden reglas: reciben `trx`. Las abre el service con `withTenant` (o `withAuthLookup`, solo en Identidad).
 - Además de RLS, las consultas filtran explícitamente por `tenant_id` (defensa en profundidad).
 - **Nada lento dentro de una transacción**: Argon2, llamadas HTTP o firmas van fuera, para no retener conexiones del pool.
@@ -58,6 +58,8 @@ packages/health/         /health (liveness) y /health/ready (readiness)
 - Un `UPDATE` que debe afectar una fila y afecta 0 es un error de programación (probablemente RLS ocultó la fila): lánzalo, no lo ignores.
 - Respuestas con **allow-list explícita** en el controller: nunca devolver la fila de la base tal cual.
 - Los servicios lanzan errores de dominio (`auth.errors.ts`); el controller los traduce a HTTP.
+- Campos opcionales de un PATCH: `@OptionalNotNull()`, no `@IsOptional()` (que deja pasar null). Para saber si un campo vino, compara con `undefined`; `Object.keys(dto)` siempre trae todos.
+- La fecha de un evento (`updatedAt`) se toma después del UPDATE, no del `updated_at` de la fila: `now()` es el inicio de la transacción.
 - Un módulo importa solo lo que usa, y solo puede inyectar lo que otro módulo **exporta**.
 
 **Multi-tenant y seguridad** (ADR-0002)
@@ -69,6 +71,7 @@ packages/health/         /health (liveness) y /health/ready (readiness)
 - **Todo endpoint exige JWT por defecto** (guard global de `@arcangel/auth`). Los públicos se marcan explícitamente con `@Public()`; hoy solo: health, JWKS, login, refresh y logout.
 - El verificador JWT fija `algorithms: ['RS256']`, y valida `iss`, `aud`, `exp` y la forma de los claims. Nunca aceptes el `alg` que trae el token.
 - Errores de autenticación: siempre el mismo mensaje, sin importar la causa (no revelar si el correo existe ni por qué falló un token).
+- Autorización con `@Roles()` en la CLASE del controller de administración. Sin `@Roles()`, cualquier usuario autenticado entra.
 
 **API** (`docs/api/00-convenciones.md`)
 - Rutas `/v1/...`, recursos en inglés, plural y kebab-case. JSON en camelCase.
@@ -83,9 +86,9 @@ packages/health/         /health (liveness) y /health/ready (readiness)
 
 ## Convenciones
 
-- **Código, tablas y endpoints en inglés. Documentación y commits en español.**
+- **Código, tablas, endpoints y títulos de commit en inglés. Documentación y cuerpo de los commits en español.**
 - Ramas: `feat/…`, `fix/…`, `docs/…`, `chore/…`, una por cambio.
-- Commits con Conventional Commits: `feat(productos): crear endpoint de traspasos`.
+- Commits con Conventional Commits: `feat(productos): add stock transfer endpoint`.
 - Nada de secretos en Git: cada servicio tiene `.env.example` versionado y `.env` ignorado.
 - README principal en inglés (`README.md`) con versión en español (`README.es.md`); el resto de la documentación, en español.
 - El lint corre con --deny-warnings: cero advertencias. Una supresión va en la línea exacta y con su motivo.
@@ -128,7 +131,7 @@ David es gerente de software con 20 años de experiencia y está recuperando pr�
 - [x] PostgreSQL en Docker: 4 bases aisladas, migraciones con dbmate y RLS en todas
 - [x] Gateway Nginx: enrutamiento, `X-Request-Id`, límites de peticiones (`api` y `login`) con 429, re-resolución DNS de los upstream
 - [x] Monorepo con npm workspaces; imágenes construidas desde la raíz (ADR-0006)
-- [x] **`@arcangel/auth`:** verificador JWT (RS256, `iss`, `aud`, `exp`, forma de claims), guard global, `@Public()`, `@CurrentUser()`; fuente de llaves configurable (JWKS local o remoto); 15 pruebas
+- [x] **`@arcangel/auth`:** verificador JWT (RS256, `iss`, `aud`, `exp`, forma de claims), guard global, `@Public()`, `@CurrentUser()`, `@Roles()` con `RolesGuard`; fuente de llaves configurable (JWKS local o remoto); 22 pruebas
 - [x] **Identidad, autenticación:**
   - Llave RS256 como Docker secret, JWKS público en `/.well-known/jwks.json`
   - CLI `create-owner` para dar de alta la tienda inicial
@@ -136,6 +139,7 @@ David es gerente de software con 20 años de experiencia y está recuperando pr�
   - `POST /v1/auth/refresh`: rotación con detección de reúso (revoca la familia)
   - `POST /v1/auth/logout` idempotente
   - `GET /v1/me`, `POST /v1/me/password` (revoca las demás sesiones, conserva la actual por `sid`)
+- [x] **Identidad, administración (PR A):** `GET`/`PATCH /v1/tenant` solo para `owner`, con `TenantUpdated` en el outbox
 - [x] **Productos:**
   - Kysely con RLS por transacción, `/health` y `/health/ready`
   - `GET /v1/products` con paginación y búsqueda
@@ -147,7 +151,7 @@ David es gerente de software con 20 años de experiencia y está recuperando pr�
 - [x] @arcangel/problem-details: errores RFC 9457 con requestId en todos los servicios
 
 ### Siguiente
-1. **Identidad, administración (solo `owner`):** `GET/PATCH /v1/tenant`, alta y edición de usuarios, revocar sesiones de un usuario. Necesario para dar de alta vendedores; incluye autorización por rol.
+1. **Identidad, usuarios (solo `owner`):** PR B y C de `docs/api/01-identidad.md`: alta, edición y baja de usuarios, revocar sesiones, restablecer contraseña. Necesario para dar de alta vendedores.
 2. **Productos, resto del MVP:** marcas y líneas, alta y edición de productos, entradas de mercancía, traspasos, ajustes, importación de Excel.
 3. **Ventas:** esqueleto, venta idempotente con pagos, outbox.
 4. **Mensajería:** RabbitMQ, relay del outbox y consumidores idempotentes (Productos descuenta existencias, Reportes proyecta).
@@ -167,6 +171,9 @@ David es gerente de software con 20 años de experiencia y está recuperando pr�
 - Prueba de integración de RLS contra un Postgres real (service container en CI)
 - Errores propios del gateway (429, 502, 504) en formato Problem Details
 - Errores de validación estructurados ({ field, message }) y en español
+- Productos configura el `ValidationPipe` y el versionado en `main.ts`: extraer `configure-app.ts`, como en Identidad
+- Reportes consume `TenantUpdated`, pero `docs/db/reportes.dbml` no tiene dónde guardar la zona horaria de la tienda (falta `dim_tenants`)
+- Algunos smokes pasan el token como argumento de curl; usar `-H @<(...)` como `smoke-tenant.sh`
 
 ### Limitaciones aceptadas (documentadas en ADR-0002)
 - El 423 de bloqueo revela que el correo existe.

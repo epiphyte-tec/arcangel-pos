@@ -102,9 +102,9 @@ Documentación de la API (Swagger), a través del gateway:
 
 ## Estado
 
-**Funciona hoy:** servicio de identidad (login, rotación de refresh tokens, logout, cuenta propia y cambio de contraseña), paquete compartido de JWT, listado del catálogo de productos con campos según el rol, gateway y CI.
+**Funciona hoy:** servicio de identidad (login, rotación de refresh tokens, logout, cuenta propia y cambio de contraseña, administración de la tienda con autorización por rol), paquete compartido de JWT, listado del catálogo de productos con campos según el rol, errores RFC 9457, gateway y CI.
 
-**Sigue:** formato de errores RFC 9457, administración de usuarios, el resto del MVP de productos (movimientos de inventario, traspasos, importación de Excel), ventas, mensajería, reportes, despliegue, AWS con infraestructura como código, y los clientes web y móvil.
+**Sigue:** administración de usuarios, el resto del MVP de productos (movimientos de inventario, traspasos, importación de Excel), ventas, mensajería, reportes, despliegue, AWS con infraestructura como código, y los clientes web y móvil.
 
 ## Autor
 
