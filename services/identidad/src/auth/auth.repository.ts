@@ -17,7 +17,10 @@ export type RevokeReason =
   | 'logout'
   | 'reuse_detected'
   | 'user_inactive'
-  | 'password_changed';
+  | 'password_changed'
+  | 'user_disabled'
+  | 'password_reset'
+  | 'admin_revoked';
 
 export interface UserCredentials {
   password_hash: string;
@@ -419,6 +422,36 @@ export class AuthRepository {
       })
       .where('user_id', '=', userId)
       .where('family_id', '<>', keepFamilyId)
+      .where('revoked_at', 'is', null)
+      .executeTakeFirst();
+
+    return Number(result.numUpdatedRows);
+  }
+
+  /**
+   * Revoca TODAS las sesiones del usuario, sin conservar ninguna (baja,
+   * restablecimiento de contraseña o revocación por el dueño). Como
+   * revokeOtherUserSessions, solo toca tokens aún no revocados y regresa
+   * cuántas filas cambió; 0 no es un error.
+   *
+   * Debe llamarse DESPUÉS de bloquear o modificar la fila del usuario en la
+   * misma transacción (ver lockUserForSession). Así un refresh simultáneo
+   * espera a esta transacción y encuentra su token revocado, o termina antes
+   * y su token nuevo ya es visible para este UPDATE. Con el orden invertido
+   * (tokens primero, usuario después) habría deadlocks contra el refresh.
+   */
+  async revokeAllUserSessions(
+    trx: Transaction<DB>,
+    userId: string,
+    reason: RevokeReason,
+  ): Promise<number> {
+    const result = await trx
+      .updateTable('refresh_tokens')
+      .set({
+        revoked_at: sql<Date>`now()`,
+        revoked_reason: reason,
+      })
+      .where('user_id', '=', userId)
       .where('revoked_at', 'is', null)
       .executeTakeFirst();
 

@@ -6,16 +6,23 @@ import { AuthRepository } from '../auth/auth.repository';
 import { PasswordHasher } from '../auth/password-hasher.service';
 import { generateTemporaryPassword } from '../auth/temporary-password';
 import type { Database } from '../database/database';
-import type { UserRole } from '../database/db.types';
+import type { AuthEventType, UserRole } from '../database/db.types';
 import { isUniqueViolation } from '../database/pg-errors';
 import { OutboxRepository } from '../outbox/outbox.repository';
-import { userCreatedEvent } from './user.events';
+import { userCreatedEvent, userUpdatedEvent } from './user.events';
 import {
   ActorNotActiveOwnerError,
+  CannotModifySelfError,
   EmailUnavailableError,
+  EmptyUserUpdateError,
   UserNotFoundError,
 } from './users.errors';
-import { UsersRepository, type ListUsersFilter, type UserRow } from './users.repository';
+import {
+  UsersRepository,
+  type ListUsersFilter,
+  type UserChanges,
+  type UserRow,
+} from './users.repository';
 
 // Nombre de la restricción en la migración create_tenants_users.
 const EMAIL_UNIQUE_CONSTRAINT = 'users_email_uq';
@@ -45,6 +52,16 @@ export interface CreateUserResult {
    * va en logs, en la bitácora (auth_events) ni en el outbox.
    */
   temporaryPassword: string;
+}
+
+export interface UpdateUserInput {
+  /** Quien hace el cambio: su tenant es el del usuario editado (ADR-0002). */
+  actor: AuthenticatedUser;
+  userId: string;
+  /** Campos opcionales del PATCH: undefined = no vino, no se toca. */
+  changes: UserChanges;
+  ipAddress: string | null;
+  userAgent: string | null;
 }
 
 @Injectable()
@@ -163,5 +180,143 @@ export class UsersService {
     }
 
     return { user, temporaryPassword };
+  }
+
+  /**
+   * Edición de un usuario: nombre, rol o estado (baja y reactivación).
+   *
+   * ¿Por qué siempre queda al menos un dueño activo, sin contarlos?
+   * - El actor es un dueño activo, verificado y bloqueado dentro de esta
+   *   transacción (lockActiveOwner), no según su token.
+   * - No puede cambiar su propio rol ni su estado (paso 3).
+   * - Las ediciones de usuarios de una tienda van en fila
+   *   (lockTenantForUserAdmin), así que nadie más lo degrada o lo da de baja
+   *   mientras tanto.
+   * Entonces, después de cualquier edición, el actor sigue siendo dueño
+   * activo: la tienda nunca se queda sin dueño. Contar dueños ("si hay más de
+   * uno, permitir") sería más frágil: dos ediciones concurrentes podrían
+   * contar 2 cada una y dejar 0.
+   */
+  async updateUser(input: UpdateUserInput): Promise<UserRow> {
+    const { actor, userId, changes } = input;
+    const tenantId = actor.tenantId;
+    const userAgent = input.userAgent?.slice(0, USER_AGENT_MAX_LENGTH) ?? null;
+
+    // 1. Nada que modificar. Se compara con undefined: las llaves del DTO
+    //    siempre existen (ES2023), así que Object.keys no sirve.
+    if (
+      changes.displayName === undefined &&
+      changes.role === undefined &&
+      changes.status === undefined
+    ) {
+      throw new EmptyUserUpdateError();
+    }
+
+    return withTenant(this.db, tenantId, async (trx) => {
+      // 2. Orden de bloqueos: tienda → usuarios → tokens. Siempre el mismo,
+      //    para que dos ediciones concurrentes no formen un ciclo (deadlock).
+      //    Los throw de este paso ocurren antes de cualquier escritura: el
+      //    rollback no borra nada que deba quedar.
+      await this.repository.lockTenantForUserAdmin(trx, tenantId);
+
+      const isActiveOwner = await this.repository.lockActiveOwner(trx, tenantId, actor.userId);
+      if (!isActiveOwner) {
+        throw new ActorNotActiveOwnerError();
+      }
+
+      const current = await this.repository.findByIdForUpdate(trx, tenantId, userId);
+      if (!current) {
+        throw new UserNotFoundError();
+      }
+
+      // 3. El propio actor solo puede cambiar su nombre. Su rol y su estado
+      //    no: es lo que garantiza que siempre quede un dueño activo (ver el
+      //    comentario del método).
+      //
+      //    Se compara con current.id y no con el userId de la URL: Postgres
+      //    reconoce el mismo UUID en mayúsculas o minúsculas, pero `===` no.
+      //    Con la URL, un dueño podría darse de baja a sí mismo enviando su id
+      //    en mayúsculas: la comparación fallaría y la base encontraría su
+      //    fila de todos modos. current.id viene de la base, siempre en su
+      //    forma normalizada (minúsculas), igual que el del token.
+      //
+      //    Sin escrituras todavía: el rollback no borra nada que deba quedar.
+      if (
+        current.id === actor.userId &&
+        (changes.role !== undefined || changes.status !== undefined)
+      ) {
+        throw new CannotModifySelfError('No puedes cambiar tu propio rol ni tu estado.');
+      }
+
+      // 4. Solo los campos que cambian de verdad. Mandar el mismo valor no
+      //    escribe, no registra eventos ni revoca nada (PATCH idempotente).
+      const effective: UserChanges = {
+        displayName:
+          changes.displayName !== undefined && changes.displayName !== current.display_name
+            ? changes.displayName
+            : undefined,
+        role: changes.role !== undefined && changes.role !== current.role ? changes.role : undefined,
+        status:
+          changes.status !== undefined && changes.status !== current.status
+            ? changes.status
+            : undefined,
+      };
+      if (
+        effective.displayName === undefined &&
+        effective.role === undefined &&
+        effective.status === undefined
+      ) {
+        return current;
+      }
+
+      // 5. La fila del usuario se modifica ANTES de tocar sus tokens.
+      const updated = await this.repository.update(trx, tenantId, userId, effective);
+
+      const auditEvent = (type: AuthEventType) =>
+        this.authRepository.insertAuthEvent(trx, {
+          tenantId,
+          userId, // el usuario afectado
+          actorUserId: actor.userId, // quien hizo el cambio
+          type,
+          ipAddress: input.ipAddress,
+          userAgent,
+        });
+
+      // 6. Baja: se cierran todas sus sesiones en la misma transacción. Va
+      //    después del UPDATE de users: un refresh simultáneo (que bloquea al
+      //    usuario con FOR SHARE) espera este commit y encuentra al usuario
+      //    inactivo, o termina antes y su token nuevo también se revoca aquí.
+      const disabled = current.status === 'active' && updated.status === 'disabled';
+      if (disabled) {
+        await this.authRepository.revokeAllUserSessions(trx, userId, 'user_disabled');
+        await auditEvent('user_disabled');
+      }
+
+      // 7. Cualquier otro cambio real: nombre, rol o reactivación. Una baja que
+      //    además cambia el nombre registra los dos eventos.
+      const reactivated = current.status === 'disabled' && updated.status === 'active';
+      if (effective.displayName !== undefined || effective.role !== undefined || reactivated) {
+        await auditEvent('user_updated');
+      }
+
+      // 8. Estado completo, desde la fila que regresó el UPDATE. La fecha se
+      //    toma después: now() en la base es el inicio de la transacción.
+      const occurredAt = new Date();
+      await this.outbox.insertEvent(
+        trx,
+        userUpdatedEvent(
+          {
+            id: updated.id,
+            tenantId,
+            displayName: updated.display_name,
+            role: updated.role,
+            status: updated.status,
+          },
+          occurredAt,
+        ),
+      );
+
+      return updated;
+    });
   }
 }

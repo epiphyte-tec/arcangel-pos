@@ -3,7 +3,7 @@ import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, Max, Min } from 'class-validator';
 import type { UserStatus } from '../../database/db.types';
 
-const USER_STATUSES: readonly UserStatus[] = ['active', 'disabled'];
+export const USER_STATUSES: readonly UserStatus[] = ['active', 'disabled'];
 
 /** Query string de GET /v1/users. Paginación según docs/api/00-convenciones.md. */
 export class ListUsersQuery {
