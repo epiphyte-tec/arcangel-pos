@@ -1,7 +1,7 @@
-import { randomBytes } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { NestFactory } from '@nestjs/core';
 import type { INestApplicationContext } from '@nestjs/common';
+import { generateTemporaryPassword } from '../auth/temporary-password';
 import { OnboardingService } from '../onboarding/onboarding.service';
 import { CliModule } from './cli.module';
 
@@ -107,8 +107,7 @@ async function main(): Promise<void> {
   const { args } = parsed;
 
   // Sin contraseña por argumento: quedaría en el historial del shell y en `ps`.
-  // 18 bytes aleatorios = 144 bits de entropía = 24 caracteres base64url.
-  const temporaryPassword = randomBytes(18).toString('base64url');
+  const temporaryPassword = generateTemporaryPassword();
 
   let app: INestApplicationContext | undefined;
   try {
