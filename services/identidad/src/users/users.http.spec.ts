@@ -97,8 +97,15 @@ describe('/v1/users (HTTP)', () => {
     findById: jest.fn(),
     lockActiveOwner: jest.fn(),
     insert: jest.fn(),
+    lockTenantForUserAdmin: jest.fn(),
+    findByIdForUpdate: jest.fn(),
+    update: jest.fn(),
   };
-  const authRepository = { insertAuthEvent: jest.fn() };
+  const authRepository = {
+    insertAuthEvent: jest.fn(),
+    revokeAllUserSessions: jest.fn(),
+    updatePassword: jest.fn(),
+  };
   const outbox = { insertEvent: jest.fn() };
 
   beforeAll(async () => {
@@ -142,7 +149,23 @@ describe('/v1/users (HTTP)', () => {
     repository.findById.mockReset().mockResolvedValue(row);
     repository.lockActiveOwner.mockReset().mockResolvedValue(true);
     repository.insert.mockReset().mockResolvedValue(row);
+    repository.lockTenantForUserAdmin.mockReset().mockResolvedValue(undefined);
+    repository.findByIdForUpdate.mockReset().mockResolvedValue(row);
+    // Por defecto, la fila con los cambios aplicados, como haría la base.
+    repository.update
+      .mockReset()
+      .mockImplementation(
+        (_trx: unknown, _tenantId: string, _userId: string, changes: Record<string, unknown>) =>
+          Promise.resolve({
+            ...row,
+            ...(changes.displayName !== undefined && { display_name: changes.displayName }),
+            ...(changes.role !== undefined && { role: changes.role }),
+            ...(changes.status !== undefined && { status: changes.status }),
+          }),
+      );
     authRepository.insertAuthEvent.mockReset().mockResolvedValue(undefined);
+    authRepository.revokeAllUserSessions.mockReset().mockResolvedValue(2);
+    authRepository.updatePassword.mockReset().mockResolvedValue(undefined);
     outbox.insertEvent.mockReset().mockResolvedValue(undefined);
   });
 
@@ -298,5 +321,196 @@ describe('/v1/users (HTTP)', () => {
     expect(res.status).toBe(400);
     expect(repository.lockActiveOwner).not.toHaveBeenCalled();
     expect(repository.insert).not.toHaveBeenCalled();
+  });
+
+  /** Ninguna llamada a los repositories: la petición no pasó del guard o del pipe. */
+  const expectRepositoriesUntouched = () => {
+    for (const mock of [...Object.values(repository), ...Object.values(authRepository)]) {
+      expect(mock).not.toHaveBeenCalled();
+    }
+    expect(outbox.insertEvent).not.toHaveBeenCalled();
+  };
+
+  /** La fila del propio dueño (OWNER_ID), como la regresaría la base. */
+  const ownerRow = { ...row, id: OWNER_ID, role: 'owner' } as UserRow;
+
+  describe('PATCH /v1/users/:id', () => {
+    it('13. seller: 403, sin llamar al repository', async () => {
+      const res = await request(http)
+        .patch(`/v1/users/${USER_ID}`)
+        .auth('seller', { type: 'bearer' })
+        .send({ status: 'disabled' });
+
+      expect(res.status).toBe(403);
+      expectRepositoriesUntouched();
+    });
+
+    it("14. baja válida: 200 con exactamente los 7 campos del contrato; revoca con 'user_disabled'", async () => {
+      const res = await request(http)
+        .patch(`/v1/users/${USER_ID}`)
+        .auth('owner', { type: 'bearer' })
+        .send({ status: 'disabled' });
+
+      expect(res.status).toBe(200);
+      // toEqual exacto: ni password_hash ni failed_login_count, aunque la fila los traiga.
+      expect(res.body).toEqual({ ...userResponse, status: 'disabled' });
+      expect(repository.update).toHaveBeenCalledWith(mockTrx, TENANT_ID, USER_ID, {
+        displayName: undefined,
+        role: undefined,
+        status: 'disabled',
+      });
+      expect(authRepository.revokeAllUserSessions).toHaveBeenCalledWith(
+        mockTrx,
+        USER_ID,
+        'user_disabled',
+      );
+    });
+
+    it.each<[string, Record<string, unknown>]>([
+      ['{}', {}],
+      ['role null', { role: null }],
+      ['status null', { status: null }],
+      ['displayName con puros espacios', { displayName: '   ' }],
+      ["role 'admin'", { role: 'admin' }],
+      ["status 'otro'", { status: 'otro' }],
+      ['email junto a un displayName válido', { displayName: 'Ana', email: 'ana@tienda-ejemplo.mx' }],
+      [
+        'tenantId junto a un displayName válido',
+        { displayName: 'Ana', tenantId: '0193a1b2-0000-7000-8000-0000000000bb' },
+      ],
+    ])('15. PATCH %s: 400 sin tocar el repository', async (_label, body) => {
+      // Los dos últimos llevan un displayName válido: así el 400 solo puede
+      // venir de forbidNonWhitelisted, no de un PATCH vacío.
+      const res = await request(http)
+        .patch(`/v1/users/${USER_ID}`)
+        .auth('owner', { type: 'bearer' })
+        .send(body);
+
+      expect(res.status).toBe(400);
+      expect(res.headers['content-type']).toMatch(/^application\/problem\+json/);
+      expectRepositoriesUntouched();
+    });
+
+    it("16. el dueño con su propio id en MAYÚSCULAS y status 'disabled': 422 #cannot-modify-self, sin UPDATE", async () => {
+      const upperId = OWNER_ID.toUpperCase();
+      // Sin letras en el id, toUpperCase no cambiaría nada.
+      expect(upperId).not.toBe(OWNER_ID);
+      repository.findByIdForUpdate.mockResolvedValue(ownerRow);
+
+      const res = await request(http)
+        .patch(`/v1/users/${upperId}`)
+        .auth('owner', { type: 'bearer' })
+        .send({ status: 'disabled' });
+
+      expect(res.status).toBe(422);
+      expect(res.headers['content-type']).toMatch(/^application\/problem\+json/);
+      expect(res.body.type).toMatch(/#cannot-modify-self$/);
+      expect(res.body).toMatchObject({
+        title: 'Operación no permitida sobre uno mismo',
+        status: 422,
+      });
+      // ParseUUIDPipe acepta mayúsculas: el id llega así hasta la base.
+      expect(repository.findByIdForUpdate).toHaveBeenCalledWith(mockTrx, TENANT_ID, upperId);
+      expect(repository.update).not.toHaveBeenCalled();
+      expect(authRepository.revokeAllUserSessions).not.toHaveBeenCalled();
+    });
+
+    it('17. usuario inexistente: 404', async () => {
+      repository.findByIdForUpdate.mockResolvedValue(undefined);
+
+      const res = await request(http)
+        .patch('/v1/users/0193a1b2-0000-7000-8000-0000000000ff')
+        .auth('owner', { type: 'bearer' })
+        .send({ displayName: 'Otro nombre' });
+
+      expect(res.status).toBe(404);
+      expect(res.body).toMatchObject({ type: 'about:blank', title: 'Not Found', status: 404 });
+      expect(repository.update).not.toHaveBeenCalled();
+    });
+
+    it('18. lockActiveOwner regresa false: 403, sin UPDATE', async () => {
+      repository.lockActiveOwner.mockResolvedValue(false);
+
+      const res = await request(http)
+        .patch(`/v1/users/${USER_ID}`)
+        .auth('owner', { type: 'bearer' })
+        .send({ status: 'disabled' });
+
+      expect(res.status).toBe(403);
+      expect(repository.update).not.toHaveBeenCalled();
+      expect(authRepository.revokeAllUserSessions).not.toHaveBeenCalled();
+      expect(outbox.insertEvent).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('POST /v1/users/:id/revoke-sessions y /reset-password', () => {
+    it('19. revoke-sessions: 204 con cuerpo vacío', async () => {
+      const res = await request(http)
+        .post(`/v1/users/${USER_ID}/revoke-sessions`)
+        .auth('owner', { type: 'bearer' });
+
+      expect(res.status).toBe(204);
+      expect(res.text).toBe('');
+      expect(authRepository.revokeAllUserSessions).toHaveBeenCalledWith(
+        mockTrx,
+        USER_ID,
+        'admin_revoked',
+      );
+    });
+
+    it('20. reset-password: 200, no-store y exactamente { temporaryPassword } de 24 caracteres base64url', async () => {
+      const res = await request(http)
+        .post(`/v1/users/${USER_ID}/reset-password`)
+        .auth('owner', { type: 'bearer' });
+
+      // 200 y no 201: @HttpCode, porque no se crea un recurso.
+      expect(res.status).toBe(200);
+      expect(res.headers['cache-control']).toBe('no-store');
+      expect(res.body).toEqual({
+        temporaryPassword: expect.stringMatching(/^[A-Za-z0-9_-]{24}$/),
+      });
+      expect(authRepository.updatePassword).toHaveBeenCalledWith(
+        mockTrx,
+        USER_ID,
+        expect.stringMatching(/^\$argon2id\$/), // el hash, nunca la contraseña
+      );
+    });
+
+    it('21. reset-password sobre uno mismo: 422 #cannot-modify-self, sin updatePassword', async () => {
+      repository.findByIdForUpdate.mockResolvedValue(ownerRow);
+
+      const res = await request(http)
+        .post(`/v1/users/${OWNER_ID}/reset-password`)
+        .auth('owner', { type: 'bearer' });
+
+      expect(res.status).toBe(422);
+      expect(res.body.type).toMatch(/#cannot-modify-self$/);
+      expect(authRepository.updatePassword).not.toHaveBeenCalled();
+      expect(authRepository.revokeAllUserSessions).not.toHaveBeenCalled();
+    });
+
+    it.each([['revoke-sessions'], ['reset-password']])(
+      '22. POST /v1/users/123/%s (id que no es UUID): 400',
+      async (action) => {
+        const res = await request(http)
+          .post(`/v1/users/123/${action}`)
+          .auth('owner', { type: 'bearer' });
+
+        expect(res.status).toBe(400);
+        expectRepositoriesUntouched();
+      },
+    );
+
+    it.each([['revoke-sessions'], ['reset-password']])(
+      '23. POST /:id/%s con seller: 403, sin llamar al repository',
+      async (action) => {
+        const res = await request(http)
+          .post(`/v1/users/${USER_ID}/${action}`)
+          .auth('seller', { type: 'bearer' });
+
+        expect(res.status).toBe(403);
+        expectRepositoriesUntouched();
+      },
+    );
   });
 });
