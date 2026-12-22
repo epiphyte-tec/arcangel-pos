@@ -48,6 +48,7 @@ packages/problem-details/ errores RFC 9457 con requestId
 - Toda migración se prueba con `dbmate up`, `dbmate rollback` y `dbmate up`.
 - Dinero: `numeric(12,2)` en la base y **texto decimal** en JSON (`"800.00"`). Nunca `float` ni `number`.
 - Tablas de historia (movimientos, ventas, pagos, devoluciones, bitácora) son de solo INSERT.
+- Unicidad: intentar el INSERT y traducir el error con `isUniqueViolation`; nunca buscar antes (RLS oculta las filas de otras tiendas y otra petición podría ganar).
 
 **Patrones de servicios** (`docs/03-arquitectura-de-servicios.md`)
 - Los repositories no abren transacciones ni deciden reglas: reciben `trx`. Las abre el service con `withTenant` (o `withAuthLookup`, solo en Identidad).
@@ -72,6 +73,7 @@ packages/problem-details/ errores RFC 9457 con requestId
 - El verificador JWT fija `algorithms: ['RS256']`, y valida `iss`, `aud`, `exp` y la forma de los claims. Nunca aceptes el `alg` que trae el token.
 - Errores de autenticación: siempre el mismo mensaje, sin importar la causa (no revelar si el correo existe ni por qué falló un token).
 - Autorización con `@Roles()` en la CLASE del controller de administración. Sin `@Roles()`, cualquier usuario autenticado entra.
+- El rol del token puede tener hasta 15 min de atraso. Toda escritura de administración de usuarios verifica al actor en la base con `lockActiveOwner` (`FOR SHARE`), dentro de la misma transacción.
 
 **API** (`docs/api/00-convenciones.md`)
 - Rutas `/v1/...`, recursos en inglés, plural y kebab-case. JSON en camelCase.
@@ -140,6 +142,7 @@ David es gerente de software con 20 años de experiencia y está recuperando pr�
   - `POST /v1/auth/logout` idempotente
   - `GET /v1/me`, `POST /v1/me/password` (revoca las demás sesiones, conserva la actual por `sid`)
 - [x] **Identidad, administración (PR A):** `GET`/`PATCH /v1/tenant` solo para `owner`, con `TenantUpdated` en el outbox
+- [x] **Identidad, administración (PR B):** `GET /v1/users`, `GET /v1/users/{id}` y `POST /v1/users` con contraseña temporal; bitácora con `actor_user_id`
 - [x] **Productos:**
   - Kysely con RLS por transacción, `/health` y `/health/ready`
   - `GET /v1/products` con paginación y búsqueda
@@ -151,7 +154,7 @@ David es gerente de software con 20 años de experiencia y está recuperando pr�
 - [x] @arcangel/problem-details: errores RFC 9457 con requestId en todos los servicios
 
 ### Siguiente
-1. **Identidad, usuarios (solo `owner`):** PR B y C de `docs/api/01-identidad.md`: alta, edición y baja de usuarios, revocar sesiones, restablecer contraseña. Necesario para dar de alta vendedores.
+1. **Identidad, usuarios (solo `owner`), PR C de `docs/api/01-identidad.md`:** edición y baja de usuarios, revocar sesiones, restablecer contraseña y CLI `reset-password`.
 2. **Productos, resto del MVP:** marcas y líneas, alta y edición de productos, entradas de mercancía, traspasos, ajustes, importación de Excel.
 3. **Ventas:** esqueleto, venta idempotente con pagos, outbox.
 4. **Mensajería:** RabbitMQ, relay del outbox y consumidores idempotentes (Productos descuenta existencias, Reportes proyecta).
@@ -161,7 +164,6 @@ David es gerente de software con 20 años de experiencia y está recuperando pr�
 8. **Fronts:** web de administración y app móvil POS.
 
 ### Deuda técnica conocida
-- Smoke de Productos con rol `seller` cuando exista el alta de usuarios (hoy lo cubre solo la prueba unitaria del controller).
 - `auth.service.spec.ts` y `sessions.service.spec.ts` imitan funciones internas de Kysely; migrarlos a `jest.mock` de `withTenant` y `withAuthLookup`, como `password-change.service.spec.ts`.
 - `sessions.service.spec.ts`: faltan los casos de token vencido, usuario inactivo y logout válido.
 - `X-Powered-By: Express` visible: quitarlo en el endurecimiento.
