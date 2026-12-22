@@ -7,6 +7,8 @@ const config: Config = {
   testRegex: 'test/integration/.*\\.int-spec\\.ts$',
   transform: { '^.+\\.(t|j)s$': 'ts-jest' },
   testEnvironment: 'node',
+  // Una suite a la vez: waitForBlockedQuery mira los bloqueos de toda la base.
+  maxWorkers: 1,
   globalSetup: './test/integration/support/global-setup.ts',
 };
 

@@ -33,10 +33,12 @@ describe('RLS (Postgres real)', () => {
   });
 
   it('1. el rol de la conexión no es superusuario ni tiene BYPASSRLS', async () => {
-    // Esta prueba protege a todas las demás: un superusuario o un rol con
-    // BYPASSRLS se salta las políticas (aun con FORCE ROW LEVEL SECURITY), y
-    // los casos de aislamiento pasarían sin probar nada. Si alguien cambia
-    // TEST_DATABASE_URL a `postgres`, falla aquí y lo dice claramente.
+    // Esta prueba protege a todas las demás. Hay que probar con el mismo rol
+    // que usa la aplicación: un superusuario o un rol con BYPASSRLS se salta
+    // las políticas (aun con FORCE ROW LEVEL SECURITY), así que los casos de
+    // aislamiento fallarían (verían filas de otras tiendas) y parecería que
+    // RLS está roto. Si alguien cambia TEST_DATABASE_URL a `postgres`, este
+    // caso falla primero y explica la causa real: el rol, no las políticas.
     const { rows } = await sql<{ rolname: string; rolsuper: boolean; rolbypassrls: boolean }>`
       select rolname, rolsuper, rolbypassrls from pg_roles where rolname = current_user
     `.execute(db);

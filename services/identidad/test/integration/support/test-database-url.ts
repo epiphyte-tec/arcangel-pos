@@ -6,9 +6,12 @@
  * tiendas de prueba la base con la que trabajas, o algo peor.
  *
  * Se conecta como identidad_svc, el mismo rol que usa la aplicación, nunca
- * como postgres: un superusuario (o un rol con BYPASSRLS) se salta las
- * políticas de Row-Level Security, aunque la tabla tenga FORCE. Las pruebas
- * de aislamiento entre tiendas pasarían siempre y no probarían nada.
+ * como postgres: hay que probar con el rol que de verdad corre en
+ * producción. Un superusuario (o un rol con BYPASSRLS) se salta las
+ * políticas de Row-Level Security, aunque la tabla tenga FORCE: vería las
+ * filas de todas las tiendas, y las pruebas de aislamiento FALLARÍAN, con
+ * mensajes que parecerían un error de RLS cuando el problema es el rol. El
+ * caso 1 de rls.int-spec.ts lo detecta primero y dice la causa.
  */
 export const TEST_DATABASE_URL =
   process.env.TEST_DATABASE_URL ??
