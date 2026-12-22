@@ -1,12 +1,13 @@
 import type { AuthenticatedUser } from '@arcangel/auth';
 import { DATABASE, withTenant } from '@arcangel/database';
 import { Inject, Injectable } from '@nestjs/common';
+import type { Transaction } from 'kysely';
 import { USER_AGENT_MAX_LENGTH } from '../auth/auth.constants';
 import { AuthRepository } from '../auth/auth.repository';
 import { PasswordHasher } from '../auth/password-hasher.service';
 import { generateTemporaryPassword } from '../auth/temporary-password';
 import type { Database } from '../database/database';
-import type { AuthEventType, UserRole } from '../database/db.types';
+import type { AuthEventType, DB, UserRole } from '../database/db.types';
 import { isUniqueViolation } from '../database/pg-errors';
 import { OutboxRepository } from '../outbox/outbox.repository';
 import { userCreatedEvent, userUpdatedEvent } from './user.events';
@@ -54,14 +55,22 @@ export interface CreateUserResult {
   temporaryPassword: string;
 }
 
-export interface UpdateUserInput {
-  /** Quien hace el cambio: su tenant es el del usuario editado (ADR-0002). */
+/** Lo común a toda operación de un dueño sobre un usuario existente. */
+export interface UserAdminInput {
+  /** Quien hace el cambio: su tenant es el del usuario afectado (ADR-0002). */
   actor: AuthenticatedUser;
+  /**
+   * Id del usuario afectado, tal como llegó en la URL. Solo sirve para
+   * buscarlo: después de lockForAdmin se usa target.id (ver lockForAdmin).
+   */
   userId: string;
-  /** Campos opcionales del PATCH: undefined = no vino, no se toca. */
-  changes: UserChanges;
   ipAddress: string | null;
   userAgent: string | null;
+}
+
+export interface UpdateUserInput extends UserAdminInput {
+  /** Campos opcionales del PATCH: undefined = no vino, no se toca. */
+  changes: UserChanges;
 }
 
 @Injectable()
@@ -213,21 +222,8 @@ export class UsersService {
     }
 
     return withTenant(this.db, tenantId, async (trx) => {
-      // 2. Orden de bloqueos: tienda → usuarios → tokens. Siempre el mismo,
-      //    para que dos ediciones concurrentes no formen un ciclo (deadlock).
-      //    Los throw de este paso ocurren antes de cualquier escritura: el
-      //    rollback no borra nada que deba quedar.
-      await this.repository.lockTenantForUserAdmin(trx, tenantId);
-
-      const isActiveOwner = await this.repository.lockActiveOwner(trx, tenantId, actor.userId);
-      if (!isActiveOwner) {
-        throw new ActorNotActiveOwnerError();
-      }
-
-      const current = await this.repository.findByIdForUpdate(trx, tenantId, userId);
-      if (!current) {
-        throw new UserNotFoundError();
-      }
+      // 2. Bloqueos en el orden común: tienda, actor, usuario.
+      const current = await this.lockForAdmin(trx, actor, userId);
 
       // 3. El propio actor solo puede cambiar su nombre. Su rol y su estado
       //    no: es lo que garantiza que siempre quede un dueño activo (ver el
@@ -270,17 +266,11 @@ export class UsersService {
       }
 
       // 5. La fila del usuario se modifica ANTES de tocar sus tokens.
-      const updated = await this.repository.update(trx, tenantId, userId, effective);
+      //    Desde aquí, current.id y no el userId de la URL (ver lockForAdmin).
+      const updated = await this.repository.update(trx, tenantId, current.id, effective);
 
       const auditEvent = (type: AuthEventType) =>
-        this.authRepository.insertAuthEvent(trx, {
-          tenantId,
-          userId, // el usuario afectado
-          actorUserId: actor.userId, // quien hizo el cambio
-          type,
-          ipAddress: input.ipAddress,
-          userAgent,
-        });
+        this.insertAdminAuditEvent(trx, input, current.id, type, userAgent);
 
       // 6. Baja: se cierran todas sus sesiones en la misma transacción. Va
       //    después del UPDATE de users: un refresh simultáneo (que bloquea al
@@ -288,7 +278,7 @@ export class UsersService {
       //    inactivo, o termina antes y su token nuevo también se revoca aquí.
       const disabled = current.status === 'active' && updated.status === 'disabled';
       if (disabled) {
-        await this.authRepository.revokeAllUserSessions(trx, userId, 'user_disabled');
+        await this.authRepository.revokeAllUserSessions(trx, current.id, 'user_disabled');
         await auditEvent('user_disabled');
       }
 
@@ -317,6 +307,134 @@ export class UsersService {
       );
 
       return updated;
+    });
+  }
+
+  /**
+   * Cierra todas las sesiones del usuario (p. ej. un teléfono perdido). No
+   * cambia su contraseña ni su estado: puede volver a iniciar sesión.
+   *
+   * Se permite sobre uno mismo: cerrar las propias sesiones no puede dejar a
+   * la tienda sin dueño, y es útil si el dueño perdió un dispositivo. Su
+   * access token actual sigue vivo hasta 15 min (ADR-0002).
+   */
+  async revokeSessions(input: UserAdminInput): Promise<void> {
+    const { actor } = input;
+    const tenantId = actor.tenantId;
+    const userAgent = input.userAgent?.slice(0, USER_AGENT_MAX_LENGTH) ?? null;
+
+    await withTenant(this.db, tenantId, async (trx) => {
+      // Bloquear al usuario ANTES de tocar sus tokens: un refresh simultáneo
+      // espera este commit y encuentra su token revocado (ver lockForAdmin).
+      const target = await this.lockForAdmin(trx, actor, input.userId);
+
+      const revoked = await this.authRepository.revokeAllUserSessions(
+        trx,
+        target.id,
+        'admin_revoked',
+      );
+
+      // Solo si de verdad cerró alguna: repetir la llamada no llena la
+      // bitácora de eventos que no cambiaron nada.
+      if (revoked > 0) {
+        await this.insertAdminAuditEvent(trx, input, target.id, 'sessions_revoked', userAgent);
+      }
+    });
+  }
+
+  /**
+   * Restablece la contraseña de un usuario que la olvidó: genera una temporal,
+   * la guarda (hash), desbloquea la cuenta y cierra todas sus sesiones.
+   * Regresa la contraseña en claro: el controller la muestra UNA vez al dueño
+   * y nunca va a logs, a la bitácora ni al outbox.
+   *
+   * No publica en el outbox: la contraseña no es parte del estado que otros
+   * servicios copian (nombre, rol, estado). Ningún consumidor necesita saber
+   * que cambió, y un evento solo publicaría un dato sensible (cuándo se
+   * restableció la contraseña de quién) a sistemas sin RLS de Identidad. El
+   * rastro queda en la bitácora (auth_events), que vive solo aquí.
+   */
+  async resetPassword(input: UserAdminInput): Promise<string> {
+    const { actor } = input;
+    const tenantId = actor.tenantId;
+    const userAgent = input.userAgent?.slice(0, USER_AGENT_MAX_LENGTH) ?? null;
+
+    // Argon2 ANTES de la transacción, como en createUser: tarda decenas de ms
+    // y no debe retener una conexión del pool ni los bloqueos.
+    const temporaryPassword = generateTemporaryPassword();
+    const passwordHash = await this.passwordHasher.hash(temporaryPassword);
+
+    await withTenant(this.db, tenantId, async (trx) => {
+      const target = await this.lockForAdmin(trx, actor, input.userId);
+
+      // Su propia contraseña la cambia con la actual (POST /v1/me/password):
+      // así un token robado del dueño no basta para tomar su cuenta. Se
+      // compara target.id, no el id de la URL (ver lockForAdmin).
+      if (target.id === actor.userId) {
+        throw new CannotModifySelfError('Para cambiar tu propia contraseña usa POST /v1/me/password.');
+      }
+
+      // Usuario primero (updatePassword también limpia el bloqueo por
+      // intentos), tokens después: el mismo orden que el refresh.
+      await this.authRepository.updatePassword(trx, target.id, passwordHash);
+      await this.authRepository.revokeAllUserSessions(trx, target.id, 'password_reset');
+      await this.insertAdminAuditEvent(trx, input, target.id, 'password_reset', userAgent);
+    });
+
+    return temporaryPassword;
+  }
+
+  /**
+   * Bloqueos comunes de toda operación de un dueño sobre un usuario, en este
+   * orden: tienda → actor → usuario. Regresa la fila del usuario afectado.
+   *
+   * El orden es siempre el mismo (y los tokens, si se tocan, van después),
+   * para que dos operaciones concurrentes no formen un ciclo de espera
+   * (deadlock). Los throw de aquí ocurren antes de cualquier escritura: el
+   * rollback no borra nada que deba quedar.
+   *
+   * Después de llamarlo, usa target.id y nunca el userId recibido: Postgres
+   * reconoce el mismo UUID en mayúsculas o minúsculas, pero `===` no.
+   * target.id viene de la base, normalizado igual que el id del token.
+   */
+  private async lockForAdmin(
+    trx: Transaction<DB>,
+    actor: AuthenticatedUser,
+    userId: string,
+  ): Promise<UserRow> {
+    const tenantId = actor.tenantId;
+
+    // Pone en fila las operaciones sobre usuarios de esta tienda.
+    await this.repository.lockTenantForUserAdmin(trx, tenantId);
+
+    // El token puede tener hasta 15 min: el rol vigente se verifica aquí.
+    const isActiveOwner = await this.repository.lockActiveOwner(trx, tenantId, actor.userId);
+    if (!isActiveOwner) {
+      throw new ActorNotActiveOwnerError();
+    }
+
+    const target = await this.repository.findByIdForUpdate(trx, tenantId, userId);
+    if (!target) {
+      throw new UserNotFoundError();
+    }
+    return target;
+  }
+
+  /** Evento de bitácora de una operación de administración sobre un usuario. */
+  private insertAdminAuditEvent(
+    trx: Transaction<DB>,
+    input: UserAdminInput,
+    targetId: string,
+    type: AuthEventType,
+    userAgent: string | null,
+  ): Promise<void> {
+    return this.authRepository.insertAuthEvent(trx, {
+      tenantId: input.actor.tenantId,
+      userId: targetId, // el usuario afectado
+      actorUserId: input.actor.userId, // quien hizo el cambio
+      type,
+      ipAddress: input.ipAddress,
+      userAgent,
     });
   }
 }

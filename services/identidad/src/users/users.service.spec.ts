@@ -12,7 +12,12 @@ import {
   UserNotFoundError,
 } from './users.errors';
 import type { UserRow, UsersRepository } from './users.repository';
-import { UsersService, type CreateUserInput, type UpdateUserInput } from './users.service';
+import {
+  UsersService,
+  type CreateUserInput,
+  type UpdateUserInput,
+  type UserAdminInput,
+} from './users.service';
 
 /**
  * Igual que en tenant.service.spec.ts: no se imita Kysely, se reemplaza
@@ -83,7 +88,7 @@ describe('UsersService', () => {
     >
   >;
   let authRepository: jest.Mocked<
-    Pick<AuthRepository, 'insertAuthEvent' | 'revokeAllUserSessions'>
+    Pick<AuthRepository, 'insertAuthEvent' | 'revokeAllUserSessions' | 'updatePassword'>
   >;
   let outbox: jest.Mocked<Pick<OutboxRepository, 'insertEvent'>>;
   let hasher: jest.Mocked<Pick<PasswordHasher, 'hash'>>;
@@ -117,6 +122,7 @@ describe('UsersService', () => {
     authRepository = {
       insertAuthEvent: jest.fn().mockResolvedValue(undefined),
       revokeAllUserSessions: jest.fn().mockResolvedValue(2),
+      updatePassword: jest.fn().mockResolvedValue(undefined),
     };
     outbox = { insertEvent: jest.fn().mockResolvedValue(undefined) };
     hasher = { hash: jest.fn((password: string) => Promise.resolve(fakeHash(password))) };
@@ -453,6 +459,185 @@ describe('UsersService', () => {
 
       expect(repository.findByIdForUpdate).toHaveBeenCalledWith(mockTrx, TENANT_ID, upperId);
       expectNothingWritten();
+    });
+  });
+
+  /** Operación de administración del dueño (actor) sobre la vendedora. */
+  const adminInput = (overrides: Partial<UserAdminInput> = {}): UserAdminInput => ({
+    actor,
+    userId: NEW_USER_ID,
+    ipAddress: '203.0.113.10',
+    userAgent: 'jest',
+    ...overrides,
+  });
+
+  /** La fila del propio actor, como la regresaría la base (id en minúsculas). */
+  const ownActorRow: UserRow = { ...createdUser, id: ACTOR_ID, role: 'owner' };
+
+  describe('revokeSessions', () => {
+    it("1. con sesiones vivas: revoca con 'admin_revoked' y registra 'sessions_revoked' con actorUserId", async () => {
+      await service.revokeSessions(adminInput({ userAgent: 'x'.repeat(500) }));
+
+      expect(authRepository.revokeAllUserSessions).toHaveBeenCalledWith(
+        mockTrx,
+        NEW_USER_ID,
+        'admin_revoked',
+      );
+      expect(authRepository.insertAuthEvent).toHaveBeenCalledTimes(1);
+      expect(authRepository.insertAuthEvent).toHaveBeenCalledWith(mockTrx, {
+        tenantId: TENANT_ID,
+        userId: NEW_USER_ID, // el afectado
+        actorUserId: ACTOR_ID, // quien cerró sus sesiones
+        type: 'sessions_revoked',
+        ipAddress: '203.0.113.10',
+        userAgent: 'x'.repeat(300),
+      });
+      expect(outbox.insertEvent).not.toHaveBeenCalled();
+    });
+
+    it('2. sin sesiones vivas (0): no falla y no registra evento', async () => {
+      authRepository.revokeAllUserSessions.mockResolvedValue(0);
+
+      await expect(service.revokeSessions(adminInput())).resolves.toBeUndefined();
+
+      expect(authRepository.revokeAllUserSessions).toHaveBeenCalledTimes(1);
+      expect(authRepository.insertAuthEvent).not.toHaveBeenCalled();
+    });
+
+    it('3. sobre uno mismo: se permite', async () => {
+      repository.findByIdForUpdate.mockResolvedValue(ownActorRow);
+
+      await expect(
+        service.revokeSessions(adminInput({ userId: ACTOR_ID })),
+      ).resolves.toBeUndefined();
+
+      expect(authRepository.revokeAllUserSessions).toHaveBeenCalledWith(
+        mockTrx,
+        ACTOR_ID,
+        'admin_revoked',
+      );
+      expect(authRepository.insertAuthEvent).toHaveBeenCalledWith(
+        mockTrx,
+        expect.objectContaining({ userId: ACTOR_ID, actorUserId: ACTOR_ID, type: 'sessions_revoked' }),
+      );
+    });
+
+    it('4. usuario inexistente: UserNotFoundError sin revocar nada', async () => {
+      repository.findByIdForUpdate.mockResolvedValue(undefined);
+
+      await expect(service.revokeSessions(adminInput())).rejects.toBeInstanceOf(
+        UserNotFoundError,
+      );
+
+      expect(authRepository.revokeAllUserSessions).not.toHaveBeenCalled();
+      expect(authRepository.insertAuthEvent).not.toHaveBeenCalled();
+    });
+
+    it('5. actor que ya no es dueño activo: ActorNotActiveOwnerError sin revocar nada', async () => {
+      repository.lockActiveOwner.mockResolvedValue(false);
+
+      await expect(service.revokeSessions(adminInput())).rejects.toBeInstanceOf(
+        ActorNotActiveOwnerError,
+      );
+
+      expect(repository.findByIdForUpdate).not.toHaveBeenCalled();
+      expect(authRepository.revokeAllUserSessions).not.toHaveBeenCalled();
+      expect(authRepository.insertAuthEvent).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('resetPassword', () => {
+    it("6. éxito: updatePassword recibe el hash de la contraseña que se regresa; revoca y registra 'password_reset'", async () => {
+      const temporaryPassword = await service.resetPassword(
+        adminInput({ userAgent: 'x'.repeat(500) }),
+      );
+
+      expect(hasher.hash).toHaveBeenCalledWith(temporaryPassword);
+      expect(authRepository.updatePassword).toHaveBeenCalledWith(
+        mockTrx,
+        NEW_USER_ID,
+        fakeHash(temporaryPassword),
+      );
+      expect(authRepository.revokeAllUserSessions).toHaveBeenCalledWith(
+        mockTrx,
+        NEW_USER_ID,
+        'password_reset',
+      );
+      expect(authRepository.insertAuthEvent).toHaveBeenCalledTimes(1);
+      expect(authRepository.insertAuthEvent).toHaveBeenCalledWith(mockTrx, {
+        tenantId: TENANT_ID,
+        userId: NEW_USER_ID,
+        actorUserId: ACTOR_ID,
+        type: 'password_reset',
+        ipAddress: '203.0.113.10',
+        userAgent: 'x'.repeat(300),
+      });
+    });
+
+    it('7. el hash se calcula antes de abrir la transacción', async () => {
+      await service.resetPassword(adminInput());
+
+      const [hashOrder] = hasher.hash.mock.invocationCallOrder;
+      const [trxOrder] = withTenantMock.mock.invocationCallOrder;
+      expect(hashOrder).toBeDefined();
+      expect(trxOrder).toBeDefined();
+      // Argon2 dentro de la transacción retendría la conexión y los bloqueos.
+      expect(hashOrder).toBeLessThan(trxOrder);
+    });
+
+    it('8. orden: updatePassword antes que revokeAllUserSessions', async () => {
+      await service.resetPassword(adminInput());
+
+      const [updateOrder] = authRepository.updatePassword.mock.invocationCallOrder;
+      const [revokeOrder] = authRepository.revokeAllUserSessions.mock.invocationCallOrder;
+      expect(updateOrder).toBeDefined();
+      expect(revokeOrder).toBeDefined();
+      // Usuario primero, tokens después: el mismo orden que el refresh.
+      expect(updateOrder).toBeLessThan(revokeOrder);
+    });
+
+    it('9. sobre uno mismo con el id en MAYÚSCULAS: CannotModifySelfError sin cambiar ni revocar', async () => {
+      const upperId = ACTOR_ID.toUpperCase();
+      // Sin letras en el id, toUpperCase no cambiaría nada y la prueba no
+      // probaría lo que dice.
+      expect(upperId).not.toBe(ACTOR_ID);
+      repository.findByIdForUpdate.mockResolvedValue(ownActorRow);
+
+      await expect(
+        service.resetPassword(adminInput({ userId: upperId })),
+      ).rejects.toBeInstanceOf(CannotModifySelfError);
+
+      expect(repository.findByIdForUpdate).toHaveBeenCalledWith(mockTrx, TENANT_ID, upperId);
+      expect(authRepository.updatePassword).not.toHaveBeenCalled();
+      expect(authRepository.revokeAllUserSessions).not.toHaveBeenCalled();
+      expect(authRepository.insertAuthEvent).not.toHaveBeenCalled();
+    });
+
+    it('10. usuario inexistente: UserNotFoundError sin escribir nada', async () => {
+      repository.findByIdForUpdate.mockResolvedValue(undefined);
+
+      await expect(service.resetPassword(adminInput())).rejects.toBeInstanceOf(
+        UserNotFoundError,
+      );
+
+      expect(authRepository.updatePassword).not.toHaveBeenCalled();
+      expect(authRepository.revokeAllUserSessions).not.toHaveBeenCalled();
+      expect(authRepository.insertAuthEvent).not.toHaveBeenCalled();
+      expect(outbox.insertEvent).not.toHaveBeenCalled();
+    });
+
+    it('11. la bitácora no contiene la contraseña ni el hash, y no se publica nada en el outbox', async () => {
+      const temporaryPassword = await service.resetPassword(adminInput());
+
+      // Solo los datos, sin el trx (posición 0).
+      const audit = JSON.stringify(
+        authRepository.insertAuthEvent.mock.calls.map(([, data]) => data),
+      );
+
+      expect(authRepository.insertAuthEvent).toHaveBeenCalledTimes(1);
+      expect(audit).not.toContain(temporaryPassword);
+      expect(audit).not.toContain(fakeHash(temporaryPassword));
+      expect(outbox.insertEvent).not.toHaveBeenCalled();
     });
   });
 });

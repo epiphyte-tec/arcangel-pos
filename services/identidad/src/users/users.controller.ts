@@ -7,6 +7,7 @@ import {
   ForbiddenException,
   Get,
   Header,
+  HttpCode,
   HttpStatus,
   Ip,
   NotFoundException,
@@ -16,13 +17,20 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiCreatedResponse,
+  ApiNoContentResponse,
+  ApiOkResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import { UserAgent } from '../auth/user-agent.decorator';
 import { CreateUserRequestDto } from './dto/create-user.request';
 import { ListUsersQuery } from './dto/list-users.query';
 import { UpdateUserRequestDto } from './dto/update-user.request';
 import {
   CreateUserResponseDto,
+  ResetPasswordResponseDto,
   UserListResponseDto,
   UserResponseDto,
 } from './dto/user.response';
@@ -163,6 +171,71 @@ export class UsersController {
         userAgent,
       });
       return this.toResponse(user);
+    } catch (error) {
+      throw this.toHttpError(error);
+    }
+  }
+
+  /**
+   * Cierra todas las sesiones del usuario (p. ej. un teléfono perdido). No
+   * cambia su contraseña ni su estado. Se permite sobre uno mismo.
+   * 204: es idempotente y no hay nada que regresar (aunque no tuviera
+   * sesiones vivas, el resultado es el mismo: ninguna queda abierta).
+   */
+  @Post(':id/revoke-sessions')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiNoContentResponse({ description: 'Sesiones cerradas (o no había ninguna).' })
+  @ApiProblemResponse(HttpStatus.BAD_REQUEST, 'El id no es un UUID.')
+  @ApiProblemResponse(HttpStatus.NOT_FOUND, 'No existe en esta tienda.')
+  async revokeSessions(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Ip() ip: string,
+    @UserAgent() userAgent: string | null,
+  ): Promise<void> {
+    try {
+      await this.usersService.revokeSessions({
+        actor,
+        userId: id,
+        ipAddress: ip || null,
+        userAgent,
+      });
+    } catch (error) {
+      throw this.toHttpError(error);
+    }
+  }
+
+  /**
+   * Restablece la contraseña: genera una temporal, desbloquea la cuenta y
+   * cierra todas sus sesiones. La contraseña solo aparece en esta respuesta.
+   * 200 y no 201: no crea un recurso con URL propia.
+   */
+  @Post(':id/reset-password')
+  @HttpCode(HttpStatus.OK)
+  // La respuesta lleva una contraseña en claro: ni el navegador, ni un proxy,
+  // ni una caché intermedia deben guardarla.
+  @Header('Cache-Control', 'no-store')
+  @ApiOkResponse({ type: ResetPasswordResponseDto })
+  @ApiProblemResponse(HttpStatus.BAD_REQUEST, 'El id no es un UUID.')
+  @ApiProblemResponse(HttpStatus.NOT_FOUND, 'No existe en esta tienda.')
+  @ApiProblemResponse(
+    HttpStatus.UNPROCESSABLE_ENTITY,
+    'Tu propia contraseña se cambia con POST /v1/me/password.',
+  )
+  async resetPassword(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Ip() ip: string,
+    @UserAgent() userAgent: string | null,
+  ): Promise<ResetPasswordResponseDto> {
+    try {
+      const temporaryPassword = await this.usersService.resetPassword({
+        actor,
+        userId: id,
+        ipAddress: ip || null,
+        userAgent,
+      });
+      return { temporaryPassword };
     } catch (error) {
       throw this.toHttpError(error);
     }

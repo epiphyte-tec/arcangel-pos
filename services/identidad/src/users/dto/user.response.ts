@@ -60,3 +60,14 @@ export class CreateUserResponseDto {
   })
   temporaryPassword: string;
 }
+
+/** Respuesta de POST /v1/users/{id}/reset-password. */
+export class ResetPasswordResponseDto {
+  @ApiProperty({
+    description:
+      'Contraseña temporal. Solo aparece en esta respuesta: no se guarda en claro ' +
+      'ni se puede volver a consultar. Entrégala al usuario por un canal seguro.',
+    example: 'q3Xr9TbN0kLmZ2vWc8YhP1sA',
+  })
+  temporaryPassword: string;
+}
