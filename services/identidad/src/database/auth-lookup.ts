@@ -17,7 +17,12 @@ import type { DB } from './db.types';
  *   afecta 0 filas sin error. Para escribir, abre después una transacción con
  *   `withTenant` usando el tenant que encontraste aquí.
  *
- * Úsala solo para login y refresh, y solo para buscar.
+ * Úsala solo para buscar, y solo en estos casos:
+ * - login, refresh y logout: llega un correo o un refresh token, todavía sin
+ *   tienda.
+ * - el CLI `reset-password` (RecoveryService): la llave de emergencia busca
+ *   al dueño por correo, sin conocer su tienda. No hay token del que sacar
+ *   el tenant, porque justo es quien no puede iniciar sesión.
  */
 export async function withAuthLookup<T>(
   db: Kysely<DB>,

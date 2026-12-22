@@ -2,6 +2,7 @@ import { DatabaseModule } from '@arcangel/database';
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { OnboardingModule } from '../onboarding/onboarding.module';
+import { RecoveryModule } from '../recovery/recovery.module';
 
 // Sin HealthModule: el CLI no levanta un servidor HTTP.
 @Module({
@@ -15,6 +16,7 @@ import { OnboardingModule } from '../onboarding/onboarding.module';
       }),
     }),
     OnboardingModule,
+    RecoveryModule,
   ],
 })
 export class CliModule {}
