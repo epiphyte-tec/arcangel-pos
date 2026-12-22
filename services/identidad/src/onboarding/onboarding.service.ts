@@ -3,8 +3,10 @@ import { Inject, Injectable } from '@nestjs/common';
 import { PasswordHasher } from '../auth/password-hasher.service';
 import { DATABASE, withTenant } from '@arcangel/database';
 import type { Database } from '../database/database';
+import { isUniqueViolation } from '../database/pg-errors';
 import { OutboxRepository } from '../outbox/outbox.repository';
 import { tenantUpdatedEvent } from '../tenant/tenant.events';
+import { userCreatedEvent } from '../users/user.events';
 import { OnboardingRepository } from './onboarding.repository';
 
 export interface CreateTenantWithOwnerInput {
@@ -38,8 +40,6 @@ export class OnboardingConflictError extends Error {
   }
 }
 
-const UNIQUE_VIOLATION = '23505';
-
 // Nombres de las restricciones en la migración create_tenants_users.
 // tenants_pkey no está nombrada ahí: es el nombre que Postgres da a la PK por defecto.
 const CONFLICT_BY_CONSTRAINT: Record<string, OnboardingConflictField> = {
@@ -59,14 +59,6 @@ const CONFLICT_MESSAGES: Record<
   email: ({ email }) => `Ya existe un usuario con el correo "${email}".`,
   unknown: () => 'El ID o el slug de la tienda, o el correo del usuario, ya existen.',
 };
-
-function isUniqueViolation(error: unknown): error is { code: string; constraint?: string } {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    (error as { code?: unknown }).code === UNIQUE_VIOLATION
-  );
-}
 
 @Injectable()
 export class OnboardingService {
@@ -125,17 +117,13 @@ export class OnboardingService {
           ),
         );
 
-        await this.outbox.insertEvent(trx, {
-          tenantId,
-          eventType: 'UserCreated',
-          payload: {
-            userId,
-            tenantId,
-            displayName: input.ownerName,
-            role: 'owner',
-            updatedAt: occurredAt.toISOString(),
-          },
-        });
+        await this.outbox.insertEvent(
+          trx,
+          userCreatedEvent(
+            { id: userId, tenantId, displayName: input.ownerName, role: 'owner' },
+            occurredAt,
+          ),
+        );
       });
     } catch (error) {
       if (isUniqueViolation(error)) {

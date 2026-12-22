@@ -31,7 +31,7 @@ Servicio de Identidad propio que **sigue los estándares** de la industria:
 ### Sesiones (fase 5)
 - Rotación de refresh tokens con detección de reúso: un token ya canjeado revoca toda su familia.
 - Vida máxima absoluta de la sesión: 14 días desde el login. La rotación hereda `expires_at`, no lo extiende.
-- Después de un logout, el access token sigue siendo válido hasta su expiración (máximo 15 min). Es el costo aceptado de JWT sin estado.
+- Después de un logout, el access token sigue siendo válido hasta su expiración (máximo 15 min). Es el costo aceptado de JWT sin estado. Las operaciones que volverían permanente un acceso (alta de usuarios) verifican además en la base que el actor siga activo.
 - El cliente debe hacer un solo refresh a la vez: dos refresh simultáneos con el mismo token se interpretan como reúso y cierran la sesión.
 
 ### Contraseñas y cuenta propia (fase 5B)

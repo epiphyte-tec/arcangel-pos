@@ -78,6 +78,8 @@ Usuario en las respuestas: `{ id, email, displayName, role, status, lastLoginAt,
 
 - La contraseña temporal la **genera el sistema** (aleatoria, `randomBytes`), se guarda solo su hash Argon2id y **aparece únicamente en esta respuesta**. El dueño se la entrega al empleado; el empleado puede cambiarla con `POST /v1/me/password`.
 - Correo ya registrado (el correo es único en todo el sistema): `409`, `type` `email-unavailable`, con un mensaje genérico que no revela a qué tienda pertenece.
+- Se verifica **en la base** que quien pide el alta siga siendo un `owner` activo; si no, `403`. El rol del token no basta: el token vive hasta 15 minutos después de una baja o una degradación, y crear otro dueño en ese lapso volvería permanente un acceso que debía terminar.
+- La respuesta lleva `Cache-Control: no-store` (contiene una contraseña). Enviar `password` o `tenantId` en el cuerpo responde `400`: la contraseña la genera el sistema y la tienda sale del token.
 - Emite `UserCreated` y registra el evento de auditoría `user_created`.
 
 **Edición (`PATCH /v1/users/{id}`)**
@@ -113,7 +115,9 @@ Para lo que no puede hacerse desde la API. Se ejecutan dentro del contenedor (`d
 ## Auditoría (`auth_events`)
 
 Tipos existentes: `login_succeeded`, `login_failed`, `logout`, `token_refreshed`, `token_reuse_detected`, `account_locked`, `password_changed`.
-Nuevos en la administración (migración que agrega valores al enum): `user_created`, `user_updated`, `user_disabled`, `sessions_revoked`, `password_reset`.
+Tipos de la administración: `user_created`, `user_updated`, `user_disabled`, `sessions_revoked`, `password_reset`. La migración `add_user_admin_audit` ya agregó los cinco al enum; hoy solo se registra `user_created`, y los demás llegan con el PR C.
+
+`user_id` es el usuario **afectado** y `actor_user_id` quien hizo el cambio. `actor_user_id` es nulo cuando el cambio lo hizo el propio usuario (login, logout, cambio de su contraseña) o el CLI.
 
 ## Eventos publicados (outbox)
 
@@ -137,5 +141,5 @@ Recuperación de contraseña por correo (enlace con token de un solo uso; con SE
 | PR | Contenido |
 |---|---|
 | A ✅ | `@Roles()` y `RolesGuard` en `@arcangel/auth` (403); `GET`/`PATCH /v1/tenant` con `TenantUpdated` |
-| B | Migración (valores nuevos de `auth_events`); `GET /v1/users`, `GET /v1/users/{id}`, `POST /v1/users` con contraseña temporal y `UserCreated` |
-| C | `PATCH /v1/users/{id}` (regla del último dueño, baja lógica con revocación), `revoke-sessions`, `reset-password`, CLI `reset-password`; smoke con un `seller` real en Productos |
+| B ✅ | Migración (valores nuevos de `auth_events`); `GET /v1/users`, `GET /v1/users/{id}`, `POST /v1/users` con contraseña temporal y `UserCreated` |
+| C | `PATCH /v1/users/{id}` (regla del último dueño, baja lógica con revocación), `revoke-sessions`, `reset-password`, CLI `reset-password`; smoke de baja y restablecimiento |

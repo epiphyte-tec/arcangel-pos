@@ -104,12 +104,18 @@ Enum auth_event_type {
   token_reuse_detected
   account_locked
   password_changed
+  user_created
+  user_updated
+  user_disabled
+  sessions_revoked
+  password_reset
 }
 
 Table auth_events {
   id uuid [pk]
   tenant_id uuid [note: 'Nulo si el login fallo con un correo inexistente']
-  user_id uuid [ref: > users.id]
+  user_id uuid [ref: > users.id, note: 'Usuario afectado por el evento']
+  actor_user_id uuid [ref: > users.id, note: 'Quien hizo el cambio; nulo si fue el propio usuario o el CLI']
   type auth_event_type [not null]
   ip_address inet
   user_agent varchar(300)

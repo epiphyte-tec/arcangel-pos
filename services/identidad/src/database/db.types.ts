@@ -5,7 +5,7 @@
 
 import type { ColumnType } from "kysely";
 
-export type AuthEventType = "account_locked" | "login_failed" | "login_succeeded" | "logout" | "password_changed" | "token_refreshed" | "token_reuse_detected";
+export type AuthEventType = "account_locked" | "login_failed" | "login_succeeded" | "logout" | "password_changed" | "password_reset" | "sessions_revoked" | "token_refreshed" | "token_reuse_detected" | "user_created" | "user_disabled" | "user_updated";
 
 export type Generated<T> = T extends ColumnType<infer S, infer I, infer U>
   ? ColumnType<S, I | undefined, U>
@@ -29,11 +29,10 @@ export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
 export type UserRole = "owner" | "seller";
 
-export type RevokeReason = 'logout' | 'reuse_detected' | 'user_inactive';
-
 export type UserStatus = "active" | "disabled";
 
 export interface AuthEvents {
+  actor_user_id: string | null;
   created_at: Generated<Timestamp>;
   id: Generated<string>;
   ip_address: string | null;

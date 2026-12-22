@@ -56,6 +56,12 @@ export interface InsertAuthEventData {
   type: AuthEventType;
   ipAddress: string | null;
   userAgent: string | null;
+  /**
+   * Quien hizo el cambio, solo cuando es alguien distinto del usuario
+   * afectado (p. ej. el dueño que da de alta a un vendedor). Se omite en
+   * login, logout o cambio de la propia contraseña, y en el CLI.
+   */
+  actorUserId?: string;
 }
 
 export interface RefreshTokenForRefresh {
@@ -204,6 +210,8 @@ export class AuthRepository {
         type: data.type,
         ip_address: data.ipAddress,
         user_agent: data.userAgent,
+        // Solo se envía cuando alguien más hizo el cambio; si no, NULL.
+        actor_user_id: data.actorUserId ?? null,
       })
       .execute();
   }

@@ -102,9 +102,9 @@ API documentation (Swagger), through the gateway:
 
 ## Status
 
-**Working today:** identity service (login, refresh rotation, logout, account and password management, store administration with role-based authorization), shared JWT package, products catalog listing with role-based fields, RFC 9457 errors, gateway, CI.
+**Working today:** identity service (login, refresh rotation, logout, account and password management, store administration with role-based authorization, user creation and lookup), shared JWT package, products catalog listing with role-based fields, RFC 9457 errors, gateway, CI.
 
-**Next:** user administration, the rest of the products MVP (stock movements, transfers, Excel import), sales, messaging, reports, deployment, AWS with infrastructure as code, and the web and mobile clients.
+**Next:** user editing and deactivation, the rest of the products MVP (stock movements, transfers, Excel import), sales, messaging, reports, deployment, AWS with infrastructure as code, and the web and mobile clients.
 
 ## Author
 
