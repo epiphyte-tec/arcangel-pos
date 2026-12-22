@@ -32,6 +32,38 @@ jobs:
       - name: Auditoría de dependencias de producción
         run: npm audit --audit-level=high --omit=dev
 
+  integration:
+    name: Integración con Postgres
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # Mismo espejo que las imágenes de Node: sin el límite de descargas de Docker Hub.
+      POSTGRES_IMAGE: public.ecr.aws/docker/library/postgres:17
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run build:packages  # los servicios importan el dist/ de los paquetes
+      - run: npm run test:db:up
+      - name: Migraciones de ida y vuelta (up, rollback, up)
+        env:
+          # Base desechable: esta contraseña solo sirve para la base de pruebas.
+          DATABASE_URL: postgres://identidad_svc:test@localhost:5433/identidad?sslmode=disable
+          DBMATE_MIGRATIONS_DIR: services/identidad/db/migrations
+          DBMATE_NO_DUMP_SCHEMA: "true"
+        run: |
+          npx dbmate up
+          for migration in "$DBMATE_MIGRATIONS_DIR"/*.sql; do npx dbmate rollback; done
+          npx dbmate status
+          npx dbmate up
+      - run: npm run test:integration
+      - name: Logs de Postgres si algo falló
+        if: failure()
+        run: docker compose -f docker-compose.test.yml logs --tail 100
+
   docker:
     name: Imagen de ${{ matrix.service }}
     runs-on: ubuntu-latest
