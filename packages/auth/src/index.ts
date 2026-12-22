@@ -11,3 +11,4 @@ export {
   CurrentUser,
   type AuthenticatedRequest,
 } from './current-user.decorator';
+export { ROLES_KEY, Roles } from './roles.decorator';

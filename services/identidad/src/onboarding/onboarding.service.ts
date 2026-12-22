@@ -3,6 +3,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import { PasswordHasher } from '../auth/password-hasher.service';
 import { DATABASE, withTenant } from '@arcangel/database';
 import type { Database } from '../database/database';
+import { OutboxRepository } from '../outbox/outbox.repository';
+import { tenantUpdatedEvent } from '../tenant/tenant.events';
 import { OnboardingRepository } from './onboarding.repository';
 
 export interface CreateTenantWithOwnerInput {
@@ -71,6 +73,7 @@ export class OnboardingService {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
     private readonly repository: OnboardingRepository,
+    private readonly outbox: OutboxRepository,
     private readonly passwordHasher: PasswordHasher,
   ) {}
 
@@ -103,25 +106,26 @@ export class OnboardingService {
 
         // Outbox: los eventos se confirman en la misma transacción que los datos.
         // Nunca incluyen el hash de la contraseña (docs/api/01-identidad.md).
-        const occurredAt = new Date().toISOString();
+        // Un solo instante para los dos eventos: describen el mismo cambio.
+        const occurredAt = new Date();
 
-        await this.repository.insertOutboxEvent(trx, {
-          tenantId,
-          eventType: 'TenantUpdated',
-          // Estado completo de la tienda: los consumidores (Reportes necesita la
-          // zona horaria para business_date) no tienen que consultar a Identidad.
-          payload: {
-            tenantId,
-            name: input.tenantName,
-            slug: input.slug,
-            timezone: tenant.timezone,
-            currency: tenant.currency,
-            status: tenant.status,
-            updatedAt: occurredAt,
-          },
-        });
+        await this.outbox.insertEvent(
+          trx,
+          tenantUpdatedEvent(
+            {
+              id: tenantId,
+              name: input.tenantName,
+              slug: input.slug,
+              // timezone, currency y status: los DEFAULT que asignó la base.
+              timezone: tenant.timezone,
+              currency: tenant.currency,
+              status: tenant.status,
+            },
+            occurredAt,
+          ),
+        );
 
-        await this.repository.insertOutboxEvent(trx, {
+        await this.outbox.insertEvent(trx, {
           tenantId,
           eventType: 'UserCreated',
           payload: {
@@ -129,7 +133,7 @@ export class OnboardingService {
             tenantId,
             displayName: input.ownerName,
             role: 'owner',
-            updatedAt: occurredAt,
+            updatedAt: occurredAt.toISOString(),
           },
         });
       });

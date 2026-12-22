@@ -41,7 +41,7 @@ Petición HTTP
 
 | Paquete | Qué da | Cómo se usa en un servicio |
 |---|---|---|
-| `@arcangel/auth` | Verificador JWT (RS256, `iss`, `aud`, `exp`, forma de claims), guard global, `@Public()`, `@CurrentUser()`, `AuthenticatedUser` (`userId`, `tenantId`, `role`, `sessionId`), `InvalidAccessTokenError` | `JwtAuthModule.forRootAsync({ inject, useFactory: () => ({ issuer, audience, getKeySet }) })`. `getKeySet` es perezosa: JWKS local en Identidad, `createRemoteJWKSet` en los demás |
+| `@arcangel/auth` | Verificador JWT (RS256, `iss`, `aud`, `exp`, forma de claims), guard global, `@Public()`, `@CurrentUser()`, `@Roles()` (con `RolesGuard` global, 403), `AuthenticatedUser` (`userId`, `tenantId`, `role`, `sessionId`), `InvalidAccessTokenError` | `JwtAuthModule.forRootAsync({ inject, useFactory: () => ({ issuer, audience, getKeySet }) })`. `getKeySet` es perezosa: JWKS local en Identidad, `createRemoteJWKSet` en los demás |
 | `@arcangel/database` | `DatabaseModule` (global), token `DATABASE`, `withTenant<DB, T>(db, tenantId, work)` | `DatabaseModule.forRootAsync({ inject: [ConfigService], useFactory: c => ({ connectionString: c.getOrThrow('DATABASE_URL'), poolMax: 10 }) })`. Cada servicio define `export type Database = Kysely<DB>` con su `db.types.ts` |
 | `@arcangel/health` | `GET /health` (liveness, sin base) y `GET /health/ready` (readiness, `select 1`, 503 si falla), públicos | `HealthModule` en `AppModule` |
 | `@arcangel/problem-details` | Filtro global RFC 9457 con `requestId`, `ProblemException` para errores del dominio | `ProblemDetailsModule.forRootAsync(...)` con `typeBaseUrl`; `new ProblemException({ status, type, title, detail, extensions })` |
@@ -50,7 +50,8 @@ Petición HTTP
 
 ```
 src/
-├── main.ts                    arranque: ValidationPipe global, versionado, Swagger, trust proxy, puerto
+├── main.ts                    arranque: configureApp, enableShutdownHooks, Swagger, puerto
+├── configure-app.ts           ValidationPipe, versionado, trust proxy; compartido con las pruebas HTTP
 ├── app.module.ts              módulo raíz: Config, DatabaseModule, JwtAuthModule, HealthModule,
 │                              ProblemDetailsModule y los módulos de funcionalidad
 ├── database/

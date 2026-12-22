@@ -9,6 +9,7 @@ import { KeysModule } from './keys/keys.module';
 import { AuthModule } from './auth/auth.module';
 import { MeModule } from './me/me.module';
 import { SigningKeysService } from './keys/signing-keys.service';
+import { TenantModule } from './tenant/tenant.module';
 
 const DEFAULT_PROBLEM_TYPE_BASE_URL =
   'https://github.com/epiphyte-tec/arcangel-pos/blob/main/docs/api/errores.md#';
@@ -40,6 +41,7 @@ const DEFAULT_PROBLEM_TYPE_BASE_URL =
     KeysModule,
     AuthModule,
     MeModule,
+    TenantModule,
     // Protege TODOS los endpoints (guard global); los públicos usan @Public().
     // Identidad verifica con un JWKS local, armado con las mismas llaves que
     // publica en /.well-known/jwks.json; los demás servicios usarán

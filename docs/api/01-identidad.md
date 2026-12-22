@@ -46,7 +46,9 @@ Todos exigen el rol `owner` con `@Roles('owner')`: un `seller` recibe **`403`**.
 | Método | Ruta | Descripción |
 |---|---|---|
 | GET | `/v1/tenant` | Datos de la tienda: `id`, `name`, `slug`, `timezone`, `currency` |
-| PATCH | `/v1/tenant` | Editar `name`, `timezone` (IANA) y `currency` (ISO 4217). Emite `TenantUpdated` |
+| PATCH | `/v1/tenant` | Editar `name` y `timezone` (IANA). Emite `TenantUpdated` |
+
+`currency` no es editable: cambiarla no convierte los importes ya guardados (`"800.00"` pasaría de pesos a otra moneda sin que nadie lo note). `slug` y `status` tampoco son editables. Enviar un campo no editable, `null`, un offset como `"-06:00"` en lugar de un nombre IANA, o ningún campo responde `400`.
 
 ### Usuarios
 
@@ -134,6 +136,6 @@ Recuperación de contraseña por correo (enlace con token de un solo uso; con SE
 
 | PR | Contenido |
 |---|---|
-| A | `@Roles()` y `RolesGuard` en `@arcangel/auth` (403); `GET`/`PATCH /v1/tenant` con `TenantUpdated` |
+| A ✅ | `@Roles()` y `RolesGuard` en `@arcangel/auth` (403); `GET`/`PATCH /v1/tenant` con `TenantUpdated` |
 | B | Migración (valores nuevos de `auth_events`); `GET /v1/users`, `GET /v1/users/{id}`, `POST /v1/users` con contraseña temporal y `UserCreated` |
 | C | `PATCH /v1/users/{id}` (regla del último dueño, baja lógica con revocación), `revoke-sessions`, `reset-password`, CLI `reset-password`; smoke con un `seller` real en Productos |
