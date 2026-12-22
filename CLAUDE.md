@@ -62,18 +62,20 @@ packages/problem-details/ errores RFC 9457 con requestId
 - Campos opcionales de un PATCH: `@OptionalNotNull()`, no `@IsOptional()` (que deja pasar null). Para saber si un campo vino, compara con `undefined`; `Object.keys(dto)` siempre trae todos.
 - La fecha de un evento (`updatedAt`) se toma después del UPDATE, no del `updated_at` de la fila: `now()` es el inicio de la transacción.
 - Un módulo importa solo lo que usa, y solo puede inyectar lo que otro módulo **exporta**.
+- Orden de bloqueos: tienda, usuario, tokens. Nunca al revés (deadlock).
+- Para saber si dos ids son el mismo, compara con el id de la fila que regresó la base, nunca con el que mandó el cliente: un UUID en mayúsculas es igual para Postgres, pero no para `===`.
 
 **Multi-tenant y seguridad** (ADR-0002)
 - El `tenant_id` sale **siempre del JWT**. Nunca del body, la URL ni un header.
 - Cada transacción empieza con `SELECT set_config('app.tenant_id', $1, true)`. El `true` es obligatorio (solo esa transacción; con un pool de conexiones, `false` filtraría el tenant a otra petición).
-- La única excepción a RLS es `app.auth_lookup` en Identidad, solo para login, refresh y logout, solo lectura.
+- La única excepción a RLS es `app.auth_lookup` en Identidad, solo para login, refresh, logout y el CLI `reset-password` (busca por correo), solo lectura.
 - El costo y la ganancia solo se devuelven al rol `owner`. La condición siempre es `role === 'owner'`, nunca `role !== 'seller'` (un rol nuevo no debe ver el costo por omisión).
 - Nunca registres contraseñas, tokens ni hashes en logs o eventos.
 - **Todo endpoint exige JWT por defecto** (guard global de `@arcangel/auth`). Los públicos se marcan explícitamente con `@Public()`; hoy solo: health, JWKS, login, refresh y logout.
 - El verificador JWT fija `algorithms: ['RS256']`, y valida `iss`, `aud`, `exp` y la forma de los claims. Nunca aceptes el `alg` que trae el token.
 - Errores de autenticación: siempre el mismo mensaje, sin importar la causa (no revelar si el correo existe ni por qué falló un token).
 - Autorización con `@Roles()` en la CLASE del controller de administración. Sin `@Roles()`, cualquier usuario autenticado entra.
-- El rol del token puede tener hasta 15 min de atraso. Toda escritura de administración de usuarios verifica al actor en la base con `lockActiveOwner` (`FOR SHARE`), dentro de la misma transacción.
+- El rol del token puede tener hasta 15 min de atraso. Toda escritura de administración de usuarios verifica al actor en la base, dentro de la misma transacción: las altas usan `lockActiveOwner` (`FOR SHARE`); toda operación sobre un usuario existente usa `lockForAdmin` (bloquea tienda, actor y usuario, en ese orden).
 
 **API** (`docs/api/00-convenciones.md`)
 - Rutas `/v1/...`, recursos en inglés, plural y kebab-case. JSON en camelCase.
@@ -143,6 +145,7 @@ David es gerente de software con 20 años de experiencia y está recuperando pr�
   - `GET /v1/me`, `POST /v1/me/password` (revoca las demás sesiones, conserva la actual por `sid`)
 - [x] **Identidad, administración (PR A):** `GET`/`PATCH /v1/tenant` solo para `owner`, con `TenantUpdated` en el outbox
 - [x] **Identidad, administración (PR B):** `GET /v1/users`, `GET /v1/users/{id}` y `POST /v1/users` con contraseña temporal; bitácora con `actor_user_id`
+- [x] **Identidad, administración (PR C):** `PATCH /v1/users/{id}` (baja lógica con revocación, siempre un dueño activo), `revoke-sessions`, `reset-password` y CLI `reset-password`; login y refresh ordenados contra revocaciones simultáneas
 - [x] **Productos:**
   - Kysely con RLS por transacción, `/health` y `/health/ready`
   - `GET /v1/products` con paginación y búsqueda
@@ -154,7 +157,7 @@ David es gerente de software con 20 años de experiencia y está recuperando pr�
 - [x] @arcangel/problem-details: errores RFC 9457 con requestId en todos los servicios
 
 ### Siguiente
-1. **Identidad, usuarios (solo `owner`), PR C de `docs/api/01-identidad.md`:** edición y baja de usuarios, revocar sesiones, restablecer contraseña y CLI `reset-password`.
+1. **Prueba de integración contra un Postgres real en CI** (RLS, carreras de sesiones y bajas simultáneas).
 2. **Productos, resto del MVP:** marcas y líneas, alta y edición de productos, entradas de mercancía, traspasos, ajustes, importación de Excel.
 3. **Ventas:** esqueleto, venta idempotente con pagos, outbox.
 4. **Mensajería:** RabbitMQ, relay del outbox y consumidores idempotentes (Productos descuenta existencias, Reportes proyecta).
@@ -170,7 +173,6 @@ David es gerente de software con 20 años de experiencia y está recuperando pr�
 - Un solo rol de base de datos por servicio: separar el rol de migraciones del de la aplicación (ADR futuro).
 - Evaluar `@nestjs/outbox` e `@nestjs/idempotency` antes de construir el relay propio.
 - Revisar `@nestjs/mau` (dependencia sin uso aparente).
-- Prueba de integración de RLS contra un Postgres real (service container en CI)
 - Errores propios del gateway (429, 502, 504) en formato Problem Details
 - Errores de validación estructurados ({ field, message }) y en español
 - Productos configura el `ValidationPipe` y el versionado en `main.ts`: extraer `configure-app.ts`, como en Identidad

@@ -20,7 +20,7 @@ Servicio de Identidad propio que **sigue los estándares** de la industria:
 - Cada servicio valida el JWT localmente con la llave pública, sin llamar a Identidad en cada petición.
 - Sin criptografía propia: solo librerías probadas para hash, firma y validación.
 - **Bloqueo temporal por intentos fallidos** (`failed_login_count`, `locked_until`): se adelanta al MVP por su bajo costo.
-- **Excepción controlada a Row-Level Security:** en el login (búsqueda por correo), el refresh y el logout (búsqueda por hash del token) todavía no se conoce el tenant. Solo en esas transacciones el servicio activa `app.auth_lookup = 'on'`, que permite **leer** `tenants`, `users` y `refresh_tokens` sin tenant. Cualquier escritura sigue exigiendo el tenant.
+- **Excepción controlada a Row-Level Security:** en el login (búsqueda por correo), el refresh y el logout (búsqueda por hash del token) todavía no se conoce el tenant. Lo mismo ocurre en el CLI `reset-password` (llave de emergencia), que busca al usuario por correo. Solo en esas transacciones el servicio activa `app.auth_lookup = 'on'`, que permite **leer** `tenants`, `users` y `refresh_tokens` sin tenant. Cualquier escritura sigue exigiendo el tenant.
 
 ## Consecuencias
 - Portable a cualquier entorno; consumo de recursos mínimo.
@@ -33,6 +33,7 @@ Servicio de Identidad propio que **sigue los estándares** de la industria:
 - Vida máxima absoluta de la sesión: 14 días desde el login. La rotación hereda `expires_at`, no lo extiende.
 - Después de un logout, el access token sigue siendo válido hasta su expiración (máximo 15 min). Es el costo aceptado de JWT sin estado. Las operaciones que volverían permanente un acceso (alta de usuarios) verifican además en la base que el actor siga activo.
 - El cliente debe hacer un solo refresh a la vez: dos refresh simultáneos con el mismo token se interpretan como reúso y cierran la sesión.
+- Login, refresh y revocación se ordenan por la fila del usuario, para que ninguna sesión sobreviva a una revocación simultánea (cambio o restablecimiento de contraseña, baja). Quien revoca modifica primero la fila del usuario y después sus tokens. El login exige en su `UPDATE` el hash que verificó con Argon2 y el estado activo: si la contraseña cambió en medio, afecta 0 filas y no crea la sesión. El refresh bloquea la fila con `FOR SHARE` antes de canjear su token: o espera a la revocación y encuentra su token revocado, o termina antes y su token nuevo también se revoca.
 
 ### Contraseñas y cuenta propia (fase 5B)
 - Política: mínimo 12 y máximo 200 caracteres, **sin reglas de composición** (NIST SP 800-63B: la longitud aporta más que "una mayúscula y un símbolo").

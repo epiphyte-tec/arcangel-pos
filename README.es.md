@@ -94,6 +94,10 @@ docker compose ps        # todos los servicios deben estar "healthy"
 docker compose exec identidad node dist/cli/create-owner.js \
   --tenant-name "Demo Store" --slug demo-store \
   --email owner@example.com --name "Demo Owner"
+
+# Solo en emergencias: el único dueño olvidó su contraseña (imprime una temporal nueva).
+# Si hay otro dueño activo, restablécela desde la aplicación.
+docker compose exec identidad node dist/cli/reset-password.js --email owner@example.com
 ```
 
 Documentación de la API (Swagger), a través del gateway:
@@ -102,9 +106,9 @@ Documentación de la API (Swagger), a través del gateway:
 
 ## Estado
 
-**Funciona hoy:** servicio de identidad (login, rotación de refresh tokens, logout, cuenta propia y cambio de contraseña, administración de la tienda con autorización por rol, alta y consulta de usuarios), paquete compartido de JWT, listado del catálogo de productos con campos según el rol, errores RFC 9457, gateway y CI.
+**Funciona hoy:** servicio de identidad (login, rotación de refresh tokens, logout, cuenta propia y cambio de contraseña, administración de la tienda con autorización por rol, administración completa de usuarios), paquete compartido de JWT, listado del catálogo de productos con campos según el rol, errores RFC 9457, gateway y CI.
 
-**Sigue:** edición y baja de usuarios, el resto del MVP de productos (movimientos de inventario, traspasos, importación de Excel), ventas, mensajería, reportes, despliegue, AWS con infraestructura como código, y los clientes web y móvil.
+**Sigue:** el resto del MVP de productos (movimientos de inventario, traspasos, importación de Excel), ventas, mensajería, reportes, despliegue, AWS con infraestructura como código, y los clientes web y móvil.
 
 ## Autor
 
