@@ -16,6 +16,7 @@ COPY packages/database/package.json packages/database/
 COPY packages/health/package.json packages/health/
 COPY packages/http/package.json packages/http/
 COPY packages/problem-details/package.json packages/problem-details/
+COPY packages/testing/package.json packages/testing/
 COPY services/identidad/package.json services/identidad/
 COPY services/productos/package.json services/productos/
 # 2) Dependencias de TODOS los workspaces, con devDependencies para compilar.

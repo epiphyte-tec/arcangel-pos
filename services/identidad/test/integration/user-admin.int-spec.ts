@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { AuthenticatedUser } from '@arcangel/auth';
 import { OutboxRepository, withTenant } from '@arcangel/database';
+import { createGate, waitForBlockedQuery, type Gate } from '@arcangel/testing';
 import type { Transaction } from 'kysely';
 import type { Database } from '../../src/database/database';
 import type { DB } from '../../src/database/db.types';
@@ -15,12 +16,9 @@ import {
   type UserRow,
 } from '../../src/users/users.repository';
 import {
-  createGate,
   createServices,
   createTestDb,
   createTestTenant,
-  waitForBlockedQuery,
-  type Gate,
   type TestServices,
 } from './support/harness';
 
