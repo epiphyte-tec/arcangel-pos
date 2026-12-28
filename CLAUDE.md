@@ -30,9 +30,11 @@ Dockerfile               imagen de cualquier servicio (--build-arg SERVICE=<serv
 package.json             raíz del monorepo: workspaces y scripts globales; lockfile único
 docker-compose.yml       entorno local completo (los builds usan la raíz como contexto)
 docker-compose.test.yml  Postgres desechable para las pruebas de integración (puerto 5433, datos en memoria)
-packages/database/       conexión Kysely (DatabaseModule) y withTenant  
+packages/database/       conexión Kysely (DatabaseModule), withTenant, outbox (OutboxModule, OutboxRepository) e isUniqueViolation
 packages/health/         /health (liveness) y /health/ready (readiness)
+packages/http/           configureApp (validación, versionado, trust proxy) y @OptionalNotNull()
 packages/problem-details/ errores RFC 9457 con requestId
+packages/testing/        herramientas de las pruebas de integración contra Postgres (solo desarrollo)
 ```
 
 ## Reglas no negociables
@@ -42,6 +44,7 @@ packages/problem-details/ errores RFC 9457 con requestId
 - Comunicación asíncrona con **outbox** (escribir el evento en la misma transacción que el cambio) e **idempotencia** con `processed_events` al consumir.
 - El gateway (Nginx) solo enruta: sin lógica de negocio. Cada servicio valida el JWT por su cuenta.
 - El código que usan dos o más servicios vive en `packages/`, nunca copiado. Las dependencias se instalan **desde la raíz**: hay un solo `package-lock.json` (ADR-0006).
+- `@arcangel/testing` va siempre en `devDependencies`, y nada en `src/` de un servicio lo importa: es solo para las pruebas y la imagen de producción no lo incluye.
 
 **Datos y SQL** (ADR-0001, ADR-0004)
 - SQL como fuente de verdad: migraciones en `.sql` con **dbmate**, consultas con **Kysely**. Sin ORM.
@@ -161,6 +164,9 @@ David es gerente de software con 20 años de experiencia y está recuperando pr�
 - [x] CI con GitHub Actions: build, pruebas, lint, audit, imágenes y gitleaks; main protegida
 - [x] @arcangel/database y @arcangel/health: conexión, transacciones por tenant y health checks compartidos
 - [x] @arcangel/problem-details: errores RFC 9457 con requestId en todos los servicios
+- [x] Outbox compartido en @arcangel/database (`OutboxModule`, `OutboxRepository`) junto con `isUniqueViolation`
+- [x] @arcangel/http: `configureApp` y `@OptionalNotNull()`, usados por Identidad y Productos (y por las pruebas HTTP)
+- [x] @arcangel/testing: base de prueba, migraciones, compuertas y espera de bloqueos para las pruebas de integración
 - [x] Pruebas de integración de Identidad contra Postgres real (19: RLS, carreras de sesiones y administración de usuarios), en local y en CI, más migraciones de ida y vuelta en CI
 
 ### Siguiente
@@ -178,10 +184,9 @@ David es gerente de software con 20 años de experiencia y está recuperando pr�
 - `X-Powered-By: Express` visible: quitarlo en el endurecimiento.
 - Un solo rol de base de datos por servicio: separar el rol de migraciones del de la aplicación (ADR futuro).
 - Evaluar `@nestjs/outbox` e `@nestjs/idempotency` antes de construir el relay propio.
-- Revisar `@nestjs/mau` (dependencia sin uso aparente).
+- Quitar `@nestjs/mau`: ningún código lo importa. Al quitarlo, eliminar también el script `deploy` (`nest deploy`) de los dos servicios. Elimina los dos avisos de severidad alta de `npm audit` (`tmp` y `undici`, solo desarrollo).
 - Errores propios del gateway (429, 502, 504) en formato Problem Details
 - Errores de validación estructurados ({ field, message }) y en español
-- Productos configura el `ValidationPipe` y el versionado en `main.ts`: extraer `configure-app.ts`, como en Identidad
 - Reportes consume `TenantUpdated`, pero `docs/db/reportes.dbml` no tiene dónde guardar la zona horaria de la tienda (falta `dim_tenants`)
 - Algunos smokes pasan el token como argumento de curl; usar `-H @<(...)` como `smoke-tenant.sh`
 - El CLI `reset-password` imprime la contraseña temporal: en AWS no debe correr como tarea independiente (p. ej. una tarea de ECS), porque su salida iría a CloudWatch. Correrlo de forma interactiva, o que se niegue a imprimir si la salida no es una terminal (TTY).

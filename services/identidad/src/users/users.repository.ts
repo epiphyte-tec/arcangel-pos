@@ -174,7 +174,7 @@ export class UsersRepository {
    * Alta de un usuario; regresa la fila creada (id y defaults de la base,
    * como status y created_at, vienen del RETURNING).
    * Un correo repetido lanza la violación de users_email_uq: el service la
-   * detecta con isUniqueViolation (database/pg-errors.ts).
+   * detecta con isUniqueViolation (@arcangel/database).
    */
   insert(trx: Transaction<DB>, data: InsertUserData): Promise<UserRow> {
     return trx

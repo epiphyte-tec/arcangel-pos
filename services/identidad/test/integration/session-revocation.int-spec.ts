@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { AuthenticatedUser } from '@arcangel/auth';
+import { createGate, waitForBlockedQuery, type Gate } from '@arcangel/testing';
 import type { Transaction } from 'kysely';
 import { InvalidCredentialsError } from '../../src/auth/auth.errors';
 import { AuthRepository, type InsertRefreshTokenData } from '../../src/auth/auth.repository';
@@ -8,12 +9,9 @@ import type { Database } from '../../src/database/database';
 import type { DB } from '../../src/database/db.types';
 import {
   countLiveSessions,
-  createGate,
   createServices,
   createTestDb,
   createTestTenant,
-  waitForBlockedQuery,
-  type Gate,
   type TestServices,
 } from './support/harness';
 

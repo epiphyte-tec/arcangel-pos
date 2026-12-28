@@ -5,12 +5,14 @@
     "packages/auth",
     "packages/database",
     "packages/health",
+    "packages/http",
     "packages/problem-details",
+    "packages/testing",
     "services/*"
   ],
   "scripts": {
     "build": "npm run build --workspaces --if-present",
-    "build:packages": "npm run build -w @arcangel/auth && npm run build -w @arcangel/database && npm run build -w @arcangel/health && npm run build -w @arcangel/problem-details",
+    "build:packages": "npm run build -w @arcangel/auth && npm run build -w @arcangel/database && npm run build -w @arcangel/health && npm run build -w @arcangel/http && npm run build -w @arcangel/problem-details && npm run build -w @arcangel/testing",
     "test": "npm test --workspaces --if-present",
     "lint": "npm run lint --workspaces --if-present",
     "test:db:up": "docker compose -f docker-compose.test.yml up -d --wait",

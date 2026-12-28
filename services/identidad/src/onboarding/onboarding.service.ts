@@ -1,10 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { PasswordHasher } from '../auth/password-hasher.service';
-import { DATABASE, withTenant } from '@arcangel/database';
+import { DATABASE, isUniqueViolation, OutboxRepository, withTenant } from '@arcangel/database';
 import type { Database } from '../database/database';
-import { isUniqueViolation } from '../database/pg-errors';
-import { OutboxRepository } from '../outbox/outbox.repository';
 import { tenantUpdatedEvent } from '../tenant/tenant.events';
 import { userCreatedEvent } from '../users/user.events';
 import { OnboardingRepository } from './onboarding.repository';

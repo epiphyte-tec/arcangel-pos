@@ -23,6 +23,7 @@ construyen con la raíz del repo como contexto, y `.dockerignore` de la raíz ex
 ## Consecuencias
 - Una corrección en `packages/` llega a todos los servicios en el siguiente build.
 - Los servicios ya no son proyectos npm independientes: las dependencias se instalan desde la raíz.
-- El Dockerfile único copia los package.json de todos los workspaces; al agregar un workspace se añade una línea en sus stages build y deps
-- Los paquetes se compilan antes que los servicios (orden de `workspaces`).
+- El Dockerfile único copia los package.json de los workspaces. Un paquete que se usa en producción agrega tres líneas: su manifiesto en los stages `build` y `deps`, y el COPY de su `dist/` en la imagen final. Un paquete solo de desarrollo (como `@arcangel/testing`) agrega una: su manifiesto en `build`.
+- El CI construye las imágenes, pero no las arranca: un COPY de `dist/` faltante solo se descubre al levantar el contenedor.
+- Los paquetes se compilan antes que los servicios, y entre ellos en orden de dependencia (`@arcangel/health` usa `auth` y `database`). npm no lo deduce: el orden está escrito en dos lugares de la raíz, el script `build:packages` (Dockerfile y job de integración) y la lista `workspaces` (`npm run build`). Al agregar un paquete, va en ambos, después de los paquetes que usa.
 - Si los builds se vuelven lentos, reevaluar Nx o Turborepo.

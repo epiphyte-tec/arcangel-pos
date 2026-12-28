@@ -1,5 +1,5 @@
 import type { AuthenticatedUser } from '@arcangel/auth';
-import { DATABASE, withTenant } from '@arcangel/database';
+import { DATABASE, isUniqueViolation, OutboxRepository, withTenant } from '@arcangel/database';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Transaction } from 'kysely';
 import { USER_AGENT_MAX_LENGTH } from '../auth/auth.constants';
@@ -8,8 +8,6 @@ import { PasswordHasher } from '../auth/password-hasher.service';
 import { generateTemporaryPassword } from '../auth/temporary-password';
 import type { Database } from '../database/database';
 import type { AuthEventType, DB, UserRole } from '../database/db.types';
-import { isUniqueViolation } from '../database/pg-errors';
-import { OutboxRepository } from '../outbox/outbox.repository';
 import { userCreatedEvent, userUpdatedEvent } from './user.events';
 import {
   ActorNotActiveOwnerError,

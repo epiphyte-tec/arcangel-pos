@@ -10,7 +10,7 @@ import { IsEmail, IsIn, IsNotEmpty, IsString, MaxLength } from 'class-validator'
  * - La contraseña la genera el sistema (temporal, 144 bits) y se muestra una
  *   sola vez en la respuesta; el dueño no elige contraseñas por otros.
  * - La tienda sale SIEMPRE del token (ADR-0002), nunca del body.
- * Con forbidNonWhitelisted (configure-app.ts), enviarlos responde 400 en
+ * Con forbidNonWhitelisted (@arcangel/http), enviarlos responde 400 en
  * lugar de ignorarse en silencio.
  */
 export class CreateUserRequestDto {

@@ -1,0 +1,26 @@
+{
+  "name": "@arcangel/testing",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Herramientas para las pruebas de integración contra Postgres de los servicios de Arcángel POS. Solo desarrollo: nunca va en dependencies.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "lint": "oxlint --type-aware --deny-warnings src/"
+  },
+  "peerDependencies": {
+    "kysely": "^0.29.9",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/jest": "^30.0.0",
+    "@types/node": "^24.0.0",
+    "@types/pg": "^8.23.1",
+    "kysely": "^0.29.9",
+    "oxlint": "^1.58.0",
+    "oxlint-tsgolint": "^7.0.2001",
+    "pg": "^8.23.1",
+    "typescript": "^6.0.2"
+  }
+}

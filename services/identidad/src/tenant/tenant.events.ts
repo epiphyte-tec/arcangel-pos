@@ -1,4 +1,4 @@
-import type { InsertOutboxEventData } from '../outbox/outbox.repository';
+import type { InsertOutboxEventData } from '@arcangel/database';
 import type { TenantRow } from './tenant.repository';
 
 /**
