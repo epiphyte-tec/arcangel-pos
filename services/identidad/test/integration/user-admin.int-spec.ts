@@ -1,10 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { AuthenticatedUser } from '@arcangel/auth';
-import { withTenant } from '@arcangel/database';
+import { OutboxRepository, withTenant } from '@arcangel/database';
 import type { Transaction } from 'kysely';
 import type { Database } from '../../src/database/database';
 import type { DB } from '../../src/database/db.types';
-import { OutboxRepository, type InsertOutboxEventData } from '../../src/outbox/outbox.repository';
 import {
   ActorNotActiveOwnerError,
   CannotModifySelfError,
@@ -60,9 +59,14 @@ class GatedUsersRepository extends UsersRepository {
   }
 }
 
-/** Outbox que siempre falla: simula que el INSERT del evento truena. */
+/**
+ * Outbox que siempre falla: simula que el INSERT del evento truena.
+ * Sin parámetros: insertEvent es genérico (<DB extends OutboxDatabase>), y una
+ * firma con Transaction<DB> de Identidad ya no sería compatible con la del
+ * padre. Una función con menos parámetros sí lo es, y aquí no se usan.
+ */
 class FailingOutboxRepository extends OutboxRepository {
-  override insertEvent(_trx: Transaction<DB>, _data: InsertOutboxEventData): Promise<void> {
+  override insertEvent(): Promise<void> {
     return Promise.reject(new Error('El outbox falló (simulado).'));
   }
 }

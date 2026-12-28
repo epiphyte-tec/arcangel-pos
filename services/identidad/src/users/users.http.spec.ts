@@ -11,7 +11,7 @@ import { AppModule } from '../app.module';
 import { AuthRepository } from '../auth/auth.repository';
 import { configureApp } from '../configure-app';
 import { SigningKeysService } from '../keys/signing-keys.service';
-import { OutboxRepository } from '../outbox/outbox.repository';
+import { OutboxRepository } from '@arcangel/database';
 import { UsersRepository, type UserRow } from './users.repository';
 
 /**

@@ -1,5 +1,5 @@
 import type { UserRole, UserStatus } from '../database/db.types';
-import type { InsertOutboxEventData } from '../outbox/outbox.repository';
+import type { InsertOutboxEventData } from '@arcangel/database';
 
 export interface UserEventData {
   id: string;

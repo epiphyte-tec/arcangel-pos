@@ -1,9 +1,8 @@
 import type { AuthenticatedUser } from '@arcangel/auth';
-import { withTenant } from '@arcangel/database';
+import { withTenant, type OutboxRepository } from '@arcangel/database';
 import type { AuthRepository } from '../auth/auth.repository';
 import type { PasswordHasher } from '../auth/password-hasher.service';
 import type { Database } from '../database/database';
-import type { OutboxRepository } from '../outbox/outbox.repository';
 import {
   ActorNotActiveOwnerError,
   CannotModifySelfError,

@@ -1,7 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { DATABASE, withTenant } from '@arcangel/database';
+import { DATABASE, OutboxRepository, withTenant } from '@arcangel/database';
 import type { Database } from '../database/database';
-import { OutboxRepository } from '../outbox/outbox.repository';
 import { EmptyTenantUpdateError } from './tenant.errors';
 import { tenantUpdatedEvent } from './tenant.events';
 import { TenantRepository, type TenantChanges, type TenantRow } from './tenant.repository';

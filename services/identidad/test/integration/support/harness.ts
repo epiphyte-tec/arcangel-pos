@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { withTenant } from '@arcangel/database';
+import { OutboxRepository, withTenant } from '@arcangel/database';
 import { ConfigService } from '@nestjs/config';
 import { Kysely, PostgresDialect, sql } from 'kysely';
 import { Pool } from 'pg';
@@ -17,7 +17,6 @@ import type { DB } from '../../../src/database/db.types';
 import type { SigningKeysService } from '../../../src/keys/signing-keys.service';
 import { OnboardingRepository } from '../../../src/onboarding/onboarding.repository';
 import { OnboardingService } from '../../../src/onboarding/onboarding.service';
-import { OutboxRepository } from '../../../src/outbox/outbox.repository';
 import { UsersRepository } from '../../../src/users/users.repository';
 import { UsersService } from '../../../src/users/users.service';
 import { TEST_DATABASE_URL } from './test-database-url';

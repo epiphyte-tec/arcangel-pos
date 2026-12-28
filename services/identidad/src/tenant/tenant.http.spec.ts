@@ -10,7 +10,7 @@ import type { App } from 'supertest/types';
 import { AppModule } from '../app.module';
 import { configureApp } from '../configure-app';
 import { SigningKeysService } from '../keys/signing-keys.service';
-import { OutboxRepository } from '../outbox/outbox.repository';
+import { OutboxRepository } from '@arcangel/database';
 import { TenantRepository, type TenantRow } from './tenant.repository';
 
 /**

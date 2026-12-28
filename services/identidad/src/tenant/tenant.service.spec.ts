@@ -1,6 +1,5 @@
-import { withTenant } from '@arcangel/database';
+import { withTenant, type OutboxRepository } from '@arcangel/database';
 import type { Database } from '../database/database';
-import type { OutboxRepository } from '../outbox/outbox.repository';
 import { EmptyTenantUpdateError } from './tenant.errors';
 import type { TenantChanges, TenantRepository, TenantRow } from './tenant.repository';
 import { TenantService } from './tenant.service';
