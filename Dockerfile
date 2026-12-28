@@ -14,6 +14,7 @@ COPY package.json package-lock.json ./
 COPY packages/auth/package.json packages/auth/
 COPY packages/database/package.json packages/database/
 COPY packages/health/package.json packages/health/
+COPY packages/http/package.json packages/http/
 COPY packages/problem-details/package.json packages/problem-details/
 COPY services/identidad/package.json services/identidad/
 COPY services/productos/package.json services/productos/
@@ -40,6 +41,7 @@ COPY package.json package-lock.json ./
 COPY packages/auth/package.json packages/auth/
 COPY packages/database/package.json packages/database/
 COPY packages/health/package.json packages/health/
+COPY packages/http/package.json packages/http/
 COPY packages/problem-details/package.json packages/problem-details/
 COPY services/identidad/package.json services/identidad/
 COPY services/productos/package.json services/productos/
@@ -57,6 +59,7 @@ COPY --from=deps --chown=node:node /repo ./
 COPY --from=build --chown=node:node /repo/packages/auth/dist ./packages/auth/dist
 COPY --from=build --chown=node:node /repo/packages/database/dist ./packages/database/dist
 COPY --from=build --chown=node:node /repo/packages/health/dist ./packages/health/dist
+COPY --from=build --chown=node:node /repo/packages/http/dist ./packages/http/dist
 COPY --from=build --chown=node:node /repo/packages/problem-details/dist ./packages/problem-details/dist
 COPY --from=build --chown=node:node /repo/services/${SERVICE}/dist ./services/${SERVICE}/dist
 WORKDIR /repo/services/${SERVICE}

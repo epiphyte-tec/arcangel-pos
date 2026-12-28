@@ -1,7 +1,7 @@
+import { OptionalNotNull } from '@arcangel/http';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsNotEmpty, IsString, IsTimeZone, Matches, MaxLength } from 'class-validator';
-import { OptionalNotNull } from '../../validation/optional-not-null.decorator';
 
 /**
  * Cuerpo de PATCH /v1/tenant. Todos los campos son opcionales, pero ninguno

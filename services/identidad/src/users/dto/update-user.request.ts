@@ -1,9 +1,9 @@
 import { ROLES, type Role } from '@arcangel/auth';
+import { OptionalNotNull } from '@arcangel/http';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsIn, IsNotEmpty, IsString, MaxLength } from 'class-validator';
 import type { UserStatus } from '../../database/db.types';
-import { OptionalNotNull } from '../../validation/optional-not-null.decorator';
 import { USER_STATUSES } from './list-users.query';
 
 /**
@@ -16,7 +16,7 @@ import { USER_STATUSES } from './list-users.query';
  * usuario sin saber con qué entrar, y permitiría al dueño "apropiarse" de un
  * correo para otra cuenta. Tampoco `password` (va por el restablecimiento) ni
  * `tenantId` (sale del token, ADR-0002). Con forbidNonWhitelisted
- * (configure-app.ts), enviarlos responde 400 en lugar de ignorarse.
+ * (@arcangel/http), enviarlos responde 400 en lugar de ignorarse.
  */
 export class UpdateUserRequestDto {
   @ApiPropertyOptional({ example: 'Vendedora de ejemplo', maxLength: 150 })

@@ -1,18 +1,14 @@
-import { ValidationPipe, VersioningType } from '@nestjs/common';
+import { configureApp } from '@arcangel/http';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // Validación, versionado (/v1/...) y trust proxy: los mismos que Identidad.
+  configureApp(app);
   app.enableShutdownHooks();
-
-    app.useGlobalPipes(
-      new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }),
-    );
-
-  // Rutas versionadas: @Controller({ version: '1' }) → /v1/...
-  app.enableVersioning({ type: VersioningType.URI });
 
   // Swagger en /docs
   const config = new DocumentBuilder()
