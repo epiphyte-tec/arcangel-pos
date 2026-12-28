@@ -42,16 +42,17 @@ Petición HTTP
 | Paquete | Qué da | Cómo se usa en un servicio |
 |---|---|---|
 | `@arcangel/auth` | Verificador JWT (RS256, `iss`, `aud`, `exp`, forma de claims), guard global, `@Public()`, `@CurrentUser()`, `@Roles()` (con `RolesGuard` global, 403), `AuthenticatedUser` (`userId`, `tenantId`, `role`, `sessionId`), `InvalidAccessTokenError` | `JwtAuthModule.forRootAsync({ inject, useFactory: () => ({ issuer, audience, getKeySet }) })`. `getKeySet` es perezosa: JWKS local en Identidad, `createRemoteJWKSet` en los demás |
-| `@arcangel/database` | `DatabaseModule` (global), token `DATABASE`, `withTenant<DB, T>(db, tenantId, work)` | `DatabaseModule.forRootAsync({ inject: [ConfigService], useFactory: c => ({ connectionString: c.getOrThrow('DATABASE_URL'), poolMax: 10 }) })`. Cada servicio define `export type Database = Kysely<DB>` con su `db.types.ts` |
+| `@arcangel/database` | `DatabaseModule` (global), token `DATABASE`, `withTenant<DB, T>(db, tenantId, work)`; `OutboxModule` y `OutboxRepository` (`insertEvent(trx, { tenantId, eventType, payload })`, en la transacción del cambio); `isUniqueViolation(error)` para traducir el error del INSERT (el type guard expone `constraint` para saber qué restricción chocó) | `DatabaseModule.forRootAsync({ inject: [ConfigService], useFactory: c => ({ connectionString: c.getOrThrow('DATABASE_URL'), poolMax: 10 }) })`. Cada servicio define `export type Database = Kysely<DB>` con su `db.types.ts`. `OutboxModule` en el módulo que escribe eventos; su base necesita la tabla `outbox` |
 | `@arcangel/health` | `GET /health` (liveness, sin base) y `GET /health/ready` (readiness, `select 1`, 503 si falla), públicos | `HealthModule` en `AppModule` |
+| `@arcangel/http` | `configureApp(app)`: `ValidationPipe` (`transform`, `whitelist`, `forbidNonWhitelisted`), versionado por URI y `trust proxy` (`loopback, uniquelocal`); `@OptionalNotNull()` para los campos opcionales de un PATCH | `NestFactory.create<NestExpressApplication>(AppModule)` y `configureApp(app)` en `main.ts`; las pruebas HTTP llaman a la misma función |
 | `@arcangel/problem-details` | Filtro global RFC 9457 con `requestId`, `ProblemException` para errores del dominio | `ProblemDetailsModule.forRootAsync(...)` con `typeBaseUrl`; `new ProblemException({ status, type, title, detail, extensions })` |
+| `@arcangel/testing` | Solo pruebas de integración: `createTestDatabase<DB>(url, max)`, `migrateTestDatabase(url, serviceRoot)`, `createGate()` y `waitForBlockedQuery(db)` | Siempre en `devDependencies`; lo importan solo `test/integration/` y su `globalSetup`, nunca `src/` |
 
 ## Organización por funcionalidad, no por capa
 
 ```
 src/
-├── main.ts                    arranque: configureApp, enableShutdownHooks, Swagger, puerto
-├── configure-app.ts           ValidationPipe, versionado, trust proxy; compartido con las pruebas HTTP
+├── main.ts                    arranque: configureApp (de @arcangel/http), enableShutdownHooks, Swagger, puerto
 ├── app.module.ts              módulo raíz: Config, DatabaseModule, JwtAuthModule, HealthModule,
 │                              ProblemDetailsModule y los módulos de funcionalidad
 ├── database/
@@ -64,6 +65,7 @@ src/
     ├── products.repository.ts   SQL
     ├── products.errors.ts       errores de dominio
     └── dto/                     forma de lo que entra y sale (Data Transfer Objects)
+test/integration/              *.int-spec.ts contra Postgres real, con el rol del servicio (RLS, bloqueos, atomicidad)
 scripts/                       pruebas de humo (smoke-*.sh): solo imprimen códigos HTTP
 db/migrations/                 dbmate (SQL); db/seeds/ datos de desarrollo
 ```
