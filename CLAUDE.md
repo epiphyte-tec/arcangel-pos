@@ -184,7 +184,6 @@ David es gerente de software con 20 años de experiencia y está recuperando pr�
 - `X-Powered-By: Express` visible: quitarlo en el endurecimiento.
 - Un solo rol de base de datos por servicio: separar el rol de migraciones del de la aplicación (ADR futuro).
 - Evaluar `@nestjs/outbox` e `@nestjs/idempotency` antes de construir el relay propio.
-- Quitar `@nestjs/mau`: ningún código lo importa. Al quitarlo, eliminar también el script `deploy` (`nest deploy`) de los dos servicios. Elimina los dos avisos de severidad alta de `npm audit` (`tmp` y `undici`, solo desarrollo).
 - Errores propios del gateway (429, 502, 504) en formato Problem Details
 - Errores de validación estructurados ({ field, message }) y en español
 - Reportes consume `TenantUpdated`, pero `docs/db/reportes.dbml` no tiene dónde guardar la zona horaria de la tienda (falta `dim_tenants`)
